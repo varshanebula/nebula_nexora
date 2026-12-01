@@ -8,7 +8,7 @@ import type { Responsibility } from "./responsibilities";
 
 export type CaseStatus = "DRAFT" | "PENDING_APPROVAL" | "ACTIVE" | "COMPLETED" | "CANCELLED";
 export type TaskStatus = "PENDING" | "IN_PROGRESS" | "BLOCKED" | "COMPLETED" | "SKIPPED";
-export type OwnerRole = "HR" | "IT" | "MANAGER" | "SECURITY" | "EMPLOYEE" | "SUCCESSOR";
+export type OwnerRole = "HR" | "IT" | "MANAGER" | "SECURITY" | "EMPLOYEE" | "SUCCESSOR" | "PAYROLL";
 export type RequirementKind = "ACCESS" | "EQUIPMENT" | "TRAINING";
 
 export const CASE_STATUS: Record<CaseStatus, { label: string; className: string }> = {
@@ -26,6 +26,7 @@ export const OWNER_ROLE: Record<OwnerRole, string> = {
   SECURITY: "Security",
   EMPLOYEE: "Employee",
   SUCCESSOR: "Successor",
+  PAYROLL: "Payroll",
 };
 export const OWNER_ROLES = Object.keys(OWNER_ROLE) as OwnerRole[];
 export const REQUIREMENT_KIND: Record<RequirementKind, string> = { EQUIPMENT: "Equipment", ACCESS: "Software and access", TRAINING: "Training" };
@@ -38,8 +39,8 @@ export const CASE_SECTION: Record<TransitionType, { href: string; label: string 
   OFFBOARDING: { href: "/offboarding", label: "Offboarding" },
 };
 
-export type TaskGate = "NONE" | "RESPONSIBILITY_PLAN" | "HANDOVER_VALIDATION" | "ACCESS_REVIEW" | "ACCESS_CHANGES" | "ASSET_RETURN" | "DETAILS_SUBMITTED" | "DETAILS_VERIFIED" | "KNOWLEDGE_CAPTURED" | "SETTLEMENT_APPROVED";
-/** Conditions a task can be tied to: it cannot be completed until the records say so. */
+export type TaskGate = "NONE" | "RESPONSIBILITY_PLAN" | "HANDOVER_VALIDATION" | "ACCESS_REVIEW" | "ACCESS_CHANGES" | "ASSET_RETURN" | "DETAILS_SUBMITTED" | "DETAILS_VERIFIED" | "KNOWLEDGE_CAPTURED" | "SETTLEMENT_APPROVED" | "SALARY_SET";
+/** Conditions a task can be tied to: it cannot be completed until the records say so. Mirrors TaskGate on the server. */
 export const GATE: Record<TaskGate, string> = {
   NONE: "No extra condition",
   RESPONSIBILITY_PLAN: "Every responsibility has a plan",
@@ -51,6 +52,7 @@ export const GATE: Record<TaskGate, string> = {
   DETAILS_VERIFIED: "Every personal detail is verified",
   KNOWLEDGE_CAPTURED: "Knowledge is captured and approved",
   SETTLEMENT_APPROVED: "The full-and-final settlement is approved",
+  SALARY_SET: "Payroll has recorded the salary",
 };
 
 export interface AccessGrant {

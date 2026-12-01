@@ -1,11 +1,13 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useMyTransition } from "@/components/portal/transition-view";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { api } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { DURATION, EASE } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -17,7 +19,9 @@ export function NavLinks({ collapsed, onNavigate, layoutId }: { collapsed?: bool
   const pathname = usePathname();
   const role = useMe().data?.user.systemRole;
   const inTransition = !!useMyTransition().data?.transition;
-  const items = visibleFor(role, inTransition);
+  // Their own onboarding stays reachable after a role change. Same query as the workspace page.
+  const onboarded = !!useQuery({ queryKey: ["portal"], queryFn: () => api<{ onboarding: unknown }>("/portal"), staleTime: 5 * 60_000 }).data?.onboarding;
+  const items = visibleFor(role, inTransition || onboarded);
 
   return (
     <nav aria-label="Main" className="flex flex-col gap-1">

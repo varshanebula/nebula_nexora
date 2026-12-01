@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { errorMessage } from "./api";
 import type { Person } from "./time";
 
-/** Types and helpers for payroll and "My pay". */
+/** Types and helpers for payroll, state rules and "My pay". */
 
 export type RunStatus = "DRAFT" | "SUBMITTED" | "APPROVED" | "PAID";
 export const RUN_STATUS: Record<RunStatus, { label: string; className: string }> = {
@@ -24,6 +24,8 @@ export const FLAG: Record<string, { label: string; serious?: boolean }> = {
   NET_CHANGE: { label: "Pay changed by over 20%" },
   MISSING_CLOCK_OUT: { label: "Attendance has a missing clock-out" },
   PART_MONTH: { label: "Joined or left mid-month" },
+  SALARY_CHANGED: { label: "Salary changed during the month" },
+  NO_STATE_RULES: { label: "No state rules apply, so no professional tax was deducted", serious: true },
 };
 
 export interface Line {
@@ -33,7 +35,8 @@ export interface Line {
 }
 export interface Breakdown {
   monthlyGross: number;
-  components: { basic: number; hra: number; special: number };
+  components: { basic: number; hra: number; allowances: { label: string; amount: number }[]; special: number };
+  ctc: { employerPf: number; employerEsi: number; gratuity: number; monthlyCtc: number; annual: number };
   deductions: Line[];
   employer: Line[];
   net: number;
@@ -68,6 +71,7 @@ export interface Run {
   headcount: number;
   totals: { gross: number; deductions: number; net: number; employerCost: number };
   skipped: { employeeId: string; name: string; reason: string }[];
+  unconfirmedStates: { code: string; name: string }[];
   preparedBy: string | null;
   computedAt: string;
   submittedAt: string | null;

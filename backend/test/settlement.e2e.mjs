@@ -55,7 +55,7 @@ let r = await payroll.post('/payroll/settlements', { employeeId: devEmp.id });
 check('payroll starts a settlement', r.status === 201 && r.data.status === 'DRAFT' && r.data.can.edit && !r.data.can.decide);
 const id = r.data.id;
 let s = r.data;
-check('it pays the final month up to the last day', s.salary.payableDays === 9 && s.salaryMonth === s.lastWorkingDay.slice(0, 7) && s.earnings.some((l) => l.code === 'BASIC'));
+check('it pays the final month up to the last day', s.salary.payableDays === Number(s.lastWorkingDay.slice(8, 10)) && s.salaryMonth === s.lastWorkingDay.slice(0, 7) && s.earnings.some((l) => l.code === 'BASIC'));
 check('unused earned leave is paid out, including what accrues by the last day', s.encashed.length === 1 && s.encashed[0].days === 18 && s.earnings.find((l) => l.code === 'ENCASH').amount === 72000);
 check('gratuity is not paid under five years of service', s.gratuityYears === null && !s.earnings.some((l) => l.code === 'GRATUITY'));
 check('things to check are flagged: before the last day, assets still held', s.flags.includes('BEFORE_LAST_DAY') && s.flags.includes('ASSETS_NOT_RETURNED') && s.assetsHeld.length === 3);

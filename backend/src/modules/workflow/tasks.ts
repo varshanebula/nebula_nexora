@@ -20,14 +20,14 @@ const dateOnly = z
 export const taskInput = z.object({
   title: z.string().trim().min(3, 'Give the task a title.').max(160),
   description: z.string().trim().max(1000).nullish().transform((v) => v || null),
-  ownerRole: z.enum(['HR', 'IT', 'MANAGER', 'SECURITY', 'EMPLOYEE', 'SUCCESSOR']),
+  ownerRole: z.enum(['HR', 'IT', 'MANAGER', 'SECURITY', 'EMPLOYEE', 'SUCCESSOR', 'PAYROLL']),
   assigneeId: z.string().nullish().transform((v) => v || null),
   dueDate: dateOnly,
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).default('MEDIUM'),
   isCritical: z.boolean().default(false),
   requiresEvidence: z.boolean().default(false),
   requiresApproval: z.boolean().default(false),
-  gate: z.enum(['NONE', 'RESPONSIBILITY_PLAN', 'HANDOVER_VALIDATION', 'ACCESS_REVIEW', 'ACCESS_CHANGES', 'ASSET_RETURN', 'DETAILS_SUBMITTED', 'DETAILS_VERIFIED', 'KNOWLEDGE_CAPTURED', 'SETTLEMENT_APPROVED']).default('NONE'),
+  gate: z.enum(['NONE', 'RESPONSIBILITY_PLAN', 'HANDOVER_VALIDATION', 'ACCESS_REVIEW', 'ACCESS_CHANGES', 'ASSET_RETURN', 'DETAILS_SUBMITTED', 'DETAILS_VERIFIED', 'KNOWLEDGE_CAPTURED', 'SETTLEMENT_APPROVED', 'SALARY_SET']).default('NONE'),
   dependsOn: z.array(z.string()).max(20).default([]),
 });
 export type TaskInput = z.infer<typeof taskInput>;

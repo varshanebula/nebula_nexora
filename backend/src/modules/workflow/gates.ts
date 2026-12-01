@@ -80,6 +80,15 @@ export async function evaluateGate(client: Client, gate: TaskGate, c: { id: stri
       return { ok: false, message: settlement ? 'The full-and-final settlement has not been approved yet.' : 'The full-and-final settlement has not been started. Payroll prepares it.' };
     }
 
+    case 'SALARY_SET': {
+      const c2 = await client.transitionCase.findUnique({ where: { id: c.id }, select: { type: true, createdAt: true } });
+      // Joining: any salary on record. A move: one recorded since the case was opened, even if the amount is unchanged.
+      const since = c2?.type === 'ONBOARDING' ? {} : { createdAt: { gte: c2?.createdAt ?? new Date() } };
+      const n = await client.salaryStructure.count({ where: { employeeId: c.employeeId, ...since } });
+      if (n) return OK;
+      return { ok: false, message: c2?.type === 'ONBOARDING' ? 'No salary has been recorded yet. Payroll records it under Payroll, Salaries.' : 'The salary has not been reviewed since this case was opened. Payroll records the result under Payroll, Salaries, even when the amount stays the same.' };
+    }
+
     case 'ASSET_RETURN': {
       const open = await client.asset.count({ where: { employeeId: c.employeeId, status: 'ASSIGNED' } });
       return open ? { ok: false, message: `${plural(open, 'asset has', 'assets have')} not been returned or written off.` } : OK;
@@ -98,4 +107,5 @@ export const GATE_LABEL: Record<TaskGate, string> = {
   DETAILS_VERIFIED: 'Needs every personal detail verified',
   KNOWLEDGE_CAPTURED: 'Needs knowledge captured and approved',
   SETTLEMENT_APPROVED: 'Needs the full-and-final settlement approved',
+  SALARY_SET: 'Needs the salary recorded by payroll',
 };

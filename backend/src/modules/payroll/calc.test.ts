@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_SETTINGS, annualTax, computePayslip, monthlyComponents, type PayInput, type Structure } from './calc.js';
 
-const s = (monthlyGross: number, over: Partial<Structure> = {}): Structure => ({ monthlyGross, basicPercent: null, pf: true, esi: true, pt: true, tds: true, ...over });
+const s = (monthlyGross: number, over: Partial<Structure> = {}): Structure => ({ monthlyGross, basicPercent: null, pf: true, esi: true, pt: true, tds: true, annualCtc: null, state: null, ...over });
 const pay = (over: Partial<PayInput>) => computePayslip({ structure: s(100_000), settings: DEFAULT_SETTINGS, calendarDays: 30, employedDays: 30, lopDays: 0, adjustments: [], loans: [], ...over });
 const line = (p: ReturnType<typeof pay>, code: string) => [...p.earnings, ...p.deductions, ...p.employer].find((l) => l.code === code)?.amount;
 
 test('gross is split into basic, HRA and a special allowance that absorbs the remainder', () => {
-  assert.deepEqual(monthlyComponents(s(100_000), DEFAULT_SETTINGS), { basic: 40_000, hra: 20_000, special: 40_000 });
-  assert.deepEqual(monthlyComponents(s(33_333.33), DEFAULT_SETTINGS), { basic: 13_333.33, hra: 6_666.67, special: 13_333.33 });
-  assert.deepEqual(monthlyComponents(s(100_000, { basicPercent: 50 }), DEFAULT_SETTINGS), { basic: 50_000, hra: 25_000, special: 25_000 });
+  assert.deepEqual(monthlyComponents(s(100_000), DEFAULT_SETTINGS), { basic: 40_000, hra: 20_000, allowances: [], special: 40_000 });
+  assert.deepEqual(monthlyComponents(s(33_333.33), DEFAULT_SETTINGS), { basic: 13_333.33, hra: 6_666.67, allowances: [], special: 13_333.33 });
+  assert.deepEqual(monthlyComponents(s(100_000, { basicPercent: 50 }), DEFAULT_SETTINGS), { basic: 50_000, hra: 25_000, allowances: [], special: 25_000 });
 });
 
 test('a full month', () => {

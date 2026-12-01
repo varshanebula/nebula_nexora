@@ -224,6 +224,7 @@ Organization ─┬─ User ── Session
 | 10 Timesheets and utilisation | Projects, allocations, weekly timesheets with approval, utilisation by person and project, planned workload in successor suggestions | **Done** |
 | 11 Payroll | Payroll role, salary structures, monthly run from attendance and leave, two-person approval, payslips, one-off adjustments, loans, configurable statutory rates | **Done** |
 | 11b Full-and-final settlement | Final-month salary, leave encashment, gratuity, notice recovery, loan balances and manual items; two-person approval; a task gate for offboarding | **Done** |
+| 14 Salary structure and state rules | CTC, allowances, mid-month revisions, arrears, professional tax and welfare fund by state with two-person rule changes, payroll-owned salary tasks | **Done** |
 | 13 Settings and account security | Password change and reset, two-step sign-in, sessions, users and roles, organisation settings, policies and consent, data retention | **Done** |
 | 12 Expenses, helpdesk, performance | Expense claims repaid through payroll; a helpdesk routed by team; goals and review cycles | **Done** |
 
@@ -327,6 +328,21 @@ Managers cannot see their reports' pay. The Payroll role sees the employee direc
 - Fixed pay is split into basic, HRA and a special allowance that absorbs rounding, so the lines always add up to the gross.
 - Loan repayments come last and never exceed what is owed or what is left to pay.
 - Each payslip is checked for things a reviewer should see: no verified bank details, deductions above pay, a change of more than 20% from the previous payslip, more than five unpaid days, a part month, a missing clock-out.
+
+**Salary structure**
+- A salary is a monthly gross with an effective date. It can record the yearly cost-to-company it came from; the organisation decides what CTC includes (employer provident fund, employer ESI, gratuity set aside), and a calculator turns a CTC into the gross that does not exceed it.
+- Gross is split into basic, HRA, any allowances the organisation defines (a fixed amount or a share of basic), and a special allowance that takes what is left.
+- A change during a month is paid by the day. Each stretch has its own paid and unpaid days, and the payslip is flagged.
+- Months already approved are never recalculated. A backdated increase starts in the first open month and the shortfall for the paid months, worked out from the days actually paid, is added there as one earning. A backdated reduction is refused.
+
+**Rules by state** (`payroll/statutory.ts`)
+- Professional tax and the labour welfare fund depend on where someone works. Each work location belongs to a state (or to none); a salary record can name a state for someone with no office.
+- A state's rules are versioned by the month they start. They cover monthly or half-yearly professional tax, slabs, month-specific amounts, and the welfare fund's amounts and months.
+- Payroll proposes a version with its source; an administrator who did not propose it approves. Approved versions are never edited. Rules cannot change for a month that is already approved.
+- "Confirmed" records who last vouched for the figures. A run stores the rules it used and says which states' rules nobody has confirmed in its financial year.
+- Someone to whom professional tax applies but whose state is unknown has nothing deducted and a flagged payslip.
+
+**Salary tasks.** Workflow tasks can be owned by Payroll. The seeded onboarding template has "Set salary" and the role-change template "Review salary", both tied to a condition: a salary on record (for a move, one recorded since the case opened, even if the amount is unchanged). Other roles see the task and its status, never the amount.
 
 ## 5e. Full-and-final settlement
 
@@ -461,6 +477,6 @@ Tokens live in `frontend/src/app/globals.css`; components use semantic classes o
 - Attendance is web clock-in only: no biometric devices, location checks, shifts or overtime rules. One working-time policy applies to the whole organisation.
 - Leave, attendance and timesheets are not yet shown on the employee profile, the dashboard or in the assistant's context. Planned project workload feeds successor suggestions; leave does not yet.
 - Timesheets have no per-entry notes in the grid, no invoicing or rates, and no reminders for unsubmitted weeks. A project has one manager.
-- Payroll: amounts are shown in rupees only; a salary change applies to the whole month it falls in (no mid-month split); there is no bank file export, no tax declarations and no arrears. A settlement covers only the final month's salary (earlier unpaid months are not picked up), and the seeded offboarding template does not include the settlement task: add it in the template editor. Encrypted amounts cannot be searched or totalled in the database.
+- Payroll: amounts are shown in rupees only; there is no bank file export and no tax declarations. Arrears are paid as gross: provident fund and income tax on them are not recalculated. State rules do not model exemptions by gender, age or disability, or part-period liability for half-yearly professional tax. The seeded state figures are unverified demo values. Organisation-wide rates (provident fund, ESI, income tax) are changed by an administrator alone, without a second approver or effective dates. There are no pay grades: allowances are defined once for the organisation. Income tax is still projected from the current salary. A settlement covers only the final month's salary (earlier unpaid months are not picked up), and the seeded offboarding template does not include the settlement task: add it in the template editor. Encrypted amounts cannot be searched or totalled in the database.
 - Expenses are in rupees, one receipt per claim, with no mileage or per-diem rates and a single approval step before payroll. Helpdesk has no attachments, service-level timers or email replies. Performance has one review template, no 360 feedback, calibration or goal weighting, and a manager's draft is lost if the reviewer is changed.
 - Login is limited to 10 attempts a minute per address, so the two end-to-end suites must be run about a minute apart.

@@ -1,11 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../shared/auth.js';
-import { settingsInput, structureInput } from './calc.js';
+import { settingsInput } from './calc.js';
 import {
   addAdjustment, addLoan, adjustmentInput, cancelAdjustment, cancelLoan, createRun, decideRun, deleteRun, getPayslip, getRun, getSalary, listAdjustments, listLoans, listRuns, listSalaries,
-  loadSettings, loanInput, markPaid, monthString, myPay, previewSalary, recalculateRun, runDecision, withdrawRun, salaryInput, saveSettings, setSalary, submitRun,
+  ctcInput, fromCtc, loadSettings, loanInput, markPaid, monthString, myPay, previewInput, previewSalary, recalculateRun, runDecision, withdrawRun, salaryInput, saveSettings, setSalary, submitRun,
 } from './service.js';
+import { confirmRule, decideRule, listStates, locationInput, proposeRule, ruleDecision, ruleInput, saveLocation, withdrawRule } from './statutory.js';
 
 /**
  * Payroll routes.
@@ -27,7 +28,16 @@ export async function payrollRoutes(app: FastifyInstance) {
   app.put('/payroll/settings', approve, (req) => saveSettings(req.user, settingsInput.parse(req.body)));
 
   app.get('/payroll/salaries', view, (req) => listSalaries(req.user));
-  app.post('/payroll/salaries/preview', prepare, (req) => previewSalary(req.user, structureInput.parse(req.body)));
+  app.post('/payroll/salaries/preview', prepare, (req) => previewSalary(req.user, previewInput.parse(req.body)));
+  app.post('/payroll/salaries/from-ctc', prepare, (req) => fromCtc(req.user, ctcInput.parse(req.body)));
+
+  // Rules by state. Payroll proposes, an administrator who did not propose approves.
+  app.get('/payroll/states', view, (req) => listStates(req.user));
+  app.put('/payroll/locations', approve, (req) => saveLocation(req.user, locationInput.parse(req.body)));
+  app.post('/payroll/states/rules', prepare, async (req, reply) => reply.status(201).send(await proposeRule(req.user, ruleInput.parse(req.body))));
+  app.post('/payroll/states/rules/:id/decide', approve, (req) => decideRule(req.user, idParam.parse(req.params).id, ruleDecision.parse(req.body)));
+  app.post('/payroll/states/rules/:id/withdraw', prepare, (req) => withdrawRule(req.user, idParam.parse(req.params).id));
+  app.post('/payroll/states/rules/:id/confirm', approve, (req) => confirmRule(req.user, idParam.parse(req.params).id, z.object({ note: z.string().trim().min(5, 'Say who checked the figures, or against what.').max(300) }).parse(req.body).note));
   // Scoped in the service: your own, or anyone's with payroll:view.
   app.get('/payroll/salaries/:id', (req) => getSalary(req.user, idParam.parse(req.params).id));
   app.post('/payroll/salaries/:id', prepare, (req) => setSalary(req.user, idParam.parse(req.params).id, salaryInput.parse(req.body)));

@@ -11,7 +11,8 @@ import { daysFor } from '../attendance/service.js';
 import { notify } from '../notifications/service.js';
 import { countLeaveDays, isoDate, parseDate } from '../time/calc.js';
 import { loadHolidays, loadPolicy } from '../time/policy.js';
-import { DEFAULT_SETTINGS, computePayslip, monthlyComponents, round2, settingsInput, structureInput, type PayrollSettings, type PayslipData, type Structure } from './calc.js';
+import { DEFAULT_SETTINGS, STATES, computePayslip, ctcParts, grossFromCtc, monthlyComponents, round2, settingsInput, structureInput, type PayPart, type PayrollSettings, type PayslipData, type StateRules, type Structure } from './calc.js';
+import { locationStates, rulesFor } from './statutory.js';
 
 /**
  * Payroll.
@@ -46,7 +47,7 @@ export const notSelf = (user: AuthUser, employeeId: string, what: string) => {
   if (user.employeeId === employeeId) throw forbidden(`You cannot change your own ${what}. Someone else in payroll must do it.`);
 };
 async function employeeInOrg(user: AuthUser, employeeId: string) {
-  const e = await db.employee.findFirst({ where: { id: employeeId, organizationId: user.organizationId }, select: { id: true, fullName: true, jobTitle: true, joiningDate: true, lastWorkingDay: true, status: true } });
+  const e = await db.employee.findFirst({ where: { id: employeeId, organizationId: user.organizationId }, select: { id: true, fullName: true, jobTitle: true, joiningDate: true, lastWorkingDay: true, status: true, location: true } });
   if (!e) throw notFound('Employee');
   return e;
 }
@@ -81,9 +82,17 @@ export async function structuresAt(employeeIds: string[], date: Date): Promise<M
   return new Map(rows.map((r) => [r.employeeId, r])); // later rows overwrite earlier ones
 }
 
-const breakdown = (structure: Structure, settings: PayrollSettings) => {
-  const month = computePayslip({ structure, settings, calendarDays: 30, employedDays: 30, lopDays: 0, adjustments: [], loans: [] });
-  return { ...structure, components: monthlyComponents(structure, settings), deductions: month.deductions, employer: month.employer, net: month.net, employerCost: month.employerCost };
+/** The state whose rules apply to someone: the one on their salary record, else their work location's. */
+async function stateOf(organizationId: string, location: string, structure: Pick<Structure, 'state'>, month: string) {
+  const [locations, rules] = await Promise.all([locationStates(organizationId), rulesFor(organizationId, month)]);
+  const code = structure.state ?? locations.get(location) ?? null;
+  return { code, name: code ? (STATES[code] ?? code) : null, from: structure.state ? ('salary' as const) : ('location' as const), location, rules: code ? (rules.get(code)?.data ?? null) : null };
+}
+
+const breakdown = (structure: Structure, settings: PayrollSettings, state?: { rules: StateRules | null }, month?: number) => {
+  const slip = computePayslip({ structure, settings, calendarDays: 30, employedDays: 30, lopDays: 0, adjustments: [], loans: [], ...(state ? { stateRules: state.rules, month } : {}) });
+  const ctc = ctcParts(structure, settings);
+  return { ...structure, components: monthlyComponents(structure, settings), deductions: slip.deductions, employer: slip.employer, net: slip.net, employerCost: slip.employerCost, ctc: { ...ctc, annual: round2(ctc.monthlyCtc * 12) } };
 };
 
 export async function listSalaries(user: AuthUser) {
@@ -100,6 +109,7 @@ export async function listSalaries(user: AuthUser) {
       return {
         employee: { id: e.id, name: e.fullName, jobTitle: e.jobTitle, department: e.department?.name ?? null, status: e.status, joiningDate: e.joiningDate },
         monthlyGross: row ? readStructure(row).monthlyGross : null,
+        annualCtc: row ? readStructure(row).annualCtc : null,
         effectiveFrom: row?.effectiveFrom ?? null,
         isSelf: e.id === user.employeeId,
       };
@@ -117,20 +127,44 @@ export async function getSalary(user: AuthUser, employeeId: string) {
   if (!own) await log(user, 'salary_viewed', 'SalaryStructure', employeeId, `${user.name} viewed ${employee.fullName}'s salary`, { employeeId });
   const today = localDate((await loadPolicy(user.organizationId)).timezone);
   const inForce = rows.find((r) => r.effectiveFrom <= today) ?? rows.at(-1);
+  const month = isoDate(today).slice(0, 7);
+  const state = await stateOf(user.organizationId, employee.location, inForce ? readStructure(inForce) : { state: null }, month);
   return {
-    employee: { id: employee.id, name: employee.fullName, jobTitle: employee.jobTitle },
-    current: inForce ? { effectiveFrom: inForce.effectiveFrom, ...breakdown(readStructure(inForce), settings) } : null,
+    employee: { id: employee.id, name: employee.fullName, jobTitle: employee.jobTitle, location: employee.location },
+    state: { code: state.code, name: state.name, from: state.from, hasRules: !!state.rules },
+    current: inForce ? { effectiveFrom: inForce.effectiveFrom, ...breakdown(readStructure(inForce), settings, state, Number(month.slice(5))) } : null,
     history: rows.map((r) => ({ id: r.id, effectiveFrom: r.effectiveFrom, monthlyGross: readStructure(r).monthlyGross, reason: r.reason, by: name(r.createdById), createdAt: r.createdAt })),
     canChange: !own && can(user.systemRole, 'payroll:prepare'),
   };
 }
 
-export const salaryInput = structureInput.extend({ effectiveFrom: z.iso.date('Enter a date.'), reason: z.string().trim().min(3, 'Say why, for the record.').max(200) });
+export const salaryInput = structureInput.extend({
+  effectiveFrom: z.iso.date('Enter a date.'),
+  reason: z.string().trim().min(3, 'Say why, for the record.').max(200),
+  /** When the date falls in months already paid: start the new salary after them and pay the difference for those months. */
+  arrears: z.boolean().default(false),
+});
+export const previewInput = structureInput.extend({ employeeId: z.string().optional() });
+export const ctcInput = z.object({ annualCtc: z.number().min(12, 'Enter the yearly cost-to-company.').max(12_000_000_000), basicPercent: z.number().min(10).max(100).nullish().transform((v) => v ?? null), pf: z.boolean().default(true), esi: z.boolean().default(true) });
 
-/** What a salary would look like for a full month, before saving it. */
-export async function previewSalary(user: AuthUser, input: Structure) {
-  return breakdown(input, await loadSettings(user.organizationId));
+/** What a salary would look like for a full month, before saving it. With a person, under their state's rules. */
+export async function previewSalary(user: AuthUser, input: z.infer<typeof previewInput>) {
+  const { employeeId, ...structure } = input;
+  const settings = await loadSettings(user.organizationId);
+  if (!employeeId) return breakdown(structure, settings);
+  const employee = await employeeInOrg(user, employeeId);
+  const month = isoDate(localDate((await loadPolicy(user.organizationId)).timezone)).slice(0, 7);
+  const state = await stateOf(user.organizationId, employee.location, structure, month);
+  return { ...breakdown(structure, settings, state, Number(month.slice(5))), stateUsed: { code: state.code, name: state.name, from: state.from, hasRules: !!state.rules } };
 }
+
+/** The monthly gross a yearly cost-to-company works out to, under the organisation's definition of CTC. */
+export async function fromCtc(user: AuthUser, input: z.infer<typeof ctcInput>) {
+  const settings = await loadSettings(user.organizationId);
+  return { ...grossFromCtc(input.annualCtc, input, settings), includes: settings.ctc };
+}
+
+const nextMonth = (month: string) => { const [y, m] = month.split('-').map(Number) as [number, number]; return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`; };
 
 export async function setSalary(user: AuthUser, employeeId: string, input: z.infer<typeof salaryInput>) {
   notSelf(user, employeeId, 'salary');
@@ -140,12 +174,39 @@ export async function setSalary(user: AuthUser, employeeId: string, input: z.inf
   // A month that has been approved was paid on the old figure and must not change underneath it.
   const month = isoDate(effectiveFrom).slice(0, 7);
   const locked = await db.payrollRun.findFirst({ where: { organizationId: user.organizationId, month: { gte: month }, status: { in: ['APPROVED', 'PAID'] } }, orderBy: { month: 'desc' }, select: { month: true } });
-  if (locked) throw fieldError('effectiveFrom', `Payroll for ${monthLabel(locked.month)} is already approved. Choose a date after it.`);
-  const { effectiveFrom: _e, reason, ...structure } = input;
-  const data = { dataEncrypted: encryptJson(structure), reason, createdById: user.id };
-  const row = await db.salaryStructure.upsert({ where: { employeeId_effectiveFrom: { employeeId, effectiveFrom } }, update: data, create: { ...data, organizationId: user.organizationId, employeeId, effectiveFrom } });
-  await log(user, 'salary_set', 'SalaryStructure', row.id, `Set ${employee.fullName}'s salary from ${input.effectiveFrom}`, { employeeId, reason });
-  return getSalary(user, employeeId);
+  const { effectiveFrom: _e, reason, arrears: payArrears, ...structure } = input;
+  if (locked && !payArrears) throw fieldError('effectiveFrom', `Payroll for ${monthLabel(locked.month)} is already approved. Choose a later date, or pay the difference for the months already paid as arrears.`);
+
+  // Months already paid are never rewritten. The new salary starts in the first open month,
+  // and what the earlier months fell short by is paid there as one line.
+  let startsOn = effectiveFrom;
+  let owed: { amount: number; month: string; label: string } | null = null;
+  if (locked) {
+    const payIn = nextMonth(locked.month);
+    await monthOpen(user.organizationId, payIn);
+    startsOn = parseDate(`${payIn}-01`);
+    const slips = await db.payslip.findMany({ where: { employeeId, released: true, month: { gte: month, lte: locked.month } }, orderBy: { month: 'asc' }, select: { month: true, dataEncrypted: true } });
+    let total = 0;
+    for (const slip of slips) {
+      const d = decryptJson<PayslipData>(slip.dataEncrypted);
+      // In the month the change starts, only the paid days on or after that date count.
+      const paidDays = slip.month === month ? Math.min(d.payableDays, d.calendarDays - effectiveFrom.getUTCDate() + 1) : d.payableDays;
+      total += ((structure.monthlyGross - d.monthlyGross) * paidDays) / d.calendarDays;
+    }
+    total = round2(total);
+    if (total < 0) throw fieldError('monthlyGross', 'This is lower than what was paid in months already approved. A backdated reduction is not recovered automatically: use a later date and add a deduction if money is owed.');
+    if (total > 0) owed = { amount: total, month: payIn, label: slips.length > 1 ? `Salary arrears, ${monthLabel(slips[0]!.month)} to ${monthLabel(slips.at(-1)!.month)}`.slice(0, 60) : `Salary arrears, ${monthLabel(slips[0]!.month)}` };
+  }
+  const data = { dataEncrypted: encryptJson(structure), reason: locked ? `${reason} (revised from ${input.effectiveFrom})`.slice(0, 250) : reason, createdById: user.id };
+  await db.$transaction(async (tx) => {
+    const row = await tx.salaryStructure.upsert({ where: { employeeId_effectiveFrom: { employeeId, effectiveFrom: startsOn } }, update: data, create: { ...data, organizationId: user.organizationId, employeeId, effectiveFrom: startsOn } });
+    await log(user, 'salary_set', 'SalaryStructure', row.id, `Set ${employee.fullName}'s salary from ${isoDate(startsOn)}`, { employeeId, reason }, tx);
+    if (owed) {
+      const adj = await tx.payAdjustment.create({ data: { organizationId: user.organizationId, employeeId, month: owed.month, isEarning: true, label: owed.label, dataEncrypted: encryptJson({ amount: owed.amount, note: `Difference for a revision backdated to ${input.effectiveFrom}. Provident fund and tax on arrears are not recalculated.` }), createdById: user.id } });
+      await log(user, 'arrears_added', 'PayAdjustment', adj.id, `Added salary arrears for ${employee.fullName}, paid with ${monthLabel(owed.month)}`, { employeeId }, tx);
+    }
+  });
+  return { ...(await getSalary(user, employeeId)), startsOn: isoDate(startsOn), arrears: owed ? { amount: owed.amount, month: owed.month } : null };
 }
 
 // ── Adjustments and loans ──
@@ -223,7 +284,7 @@ export async function cancelLoan(user: AuthUser, id: string, reason: string) {
 // ── Calculating a run ──
 
 /** Flags a reviewer should look at. Codes only. */
-export type Flag = 'NO_BANK_DETAILS' | 'HIGH_LOP' | 'NET_CHANGE' | 'NEGATIVE_NET' | 'MISSING_CLOCK_OUT' | 'PART_MONTH' | 'ZERO_PAY';
+export type Flag = 'NO_BANK_DETAILS' | 'HIGH_LOP' | 'NET_CHANGE' | 'NEGATIVE_NET' | 'MISSING_CLOCK_OUT' | 'PART_MONTH' | 'ZERO_PAY' | 'SALARY_CHANGED' | 'NO_STATE_RULES';
 
 /**
  * Calculates pay for a month. `settlementFor` narrows it to one person's final month for their
@@ -231,14 +292,15 @@ export type Flag = 'NO_BANK_DETAILS' | 'HIGH_LOP' | 'NET_CHANGE' | 'NEGATIVE_NET
  */
 export async function calculate(organizationId: string, month: string, settlementFor?: string) {
   const { start, end, calendarDays } = monthRange(month);
-  const [settings, policy] = await Promise.all([loadSettings(organizationId), loadPolicy(organizationId)]);
+  const [settings, policy, locations, rules] = await Promise.all([loadSettings(organizationId), loadPolicy(organizationId), locationStates(organizationId), rulesFor(organizationId, month)]);
+  const monthNumber = Number(month.slice(5));
   const employees = await db.employee.findMany({
     where: { organizationId, status: { not: 'PRE_JOINING' }, joiningDate: { lte: end }, OR: [{ lastWorkingDay: null }, { lastWorkingDay: { gte: start } }], ...(settlementFor ? { id: settlementFor } : {}) },
     select: { id: true, fullName: true, joiningDate: true, lastWorkingDay: true, location: true }, orderBy: { fullName: 'asc' },
   });
   const ids = employees.map((e) => e.id);
   const [structures, unpaidLeave, holidays, attendance, firstAttendance, bank, adjustments, loans, previous, settled] = await Promise.all([
-    structuresAt(ids, end),
+    db.salaryStructure.findMany({ where: { employeeId: { in: ids }, effectiveFrom: { lte: end } }, orderBy: { effectiveFrom: 'asc' } }),
     db.leaveRequest.findMany({ where: { employeeId: { in: ids }, status: 'APPROVED', leaveType: { isPaid: false }, startDate: { lte: end }, endDate: { gte: start } }, select: { employeeId: true, startDate: true, endDate: true, startHalf: true, endHalf: true } }),
     loadHolidays(organizationId, start, end),
     settings.lopFromAbsence ? daysFor(organizationId, employees, start, end, policy) : null,
@@ -257,31 +319,50 @@ export async function calculate(organizationId: string, month: string, settlemen
   const lastNet = new Map(previous.map((p) => [p.employeeId, decryptJson<PayslipData>(p.dataEncrypted).net]));
 
   const slips: { employeeId: string; data: PayslipData; flags: Flag[] }[] = [];
+  const statesUsed = new Map<string, Awaited<ReturnType<typeof rulesFor>> extends Map<string, infer R> ? R : never>();
   const skipped: { employeeId: string; name: string; reason: string }[] = [];
   for (const e of employees) {
     if (inSettlement.has(e.id)) {
       skipped.push({ employeeId: e.id, name: e.fullName, reason: 'Paid through their full-and-final settlement' });
       continue;
     }
-    const row = structures.get(e.id);
-    if (!row) {
+    const rows = structures.filter((r) => r.employeeId === e.id);
+    if (!rows.length) {
       skipped.push({ employeeId: e.id, name: e.fullName, reason: 'No salary is set' });
       continue;
     }
+    const DAY = 86_400_000;
     const from = e.joiningDate > start ? e.joiningDate : start;
     const to = e.lastWorkingDay && e.lastWorkingDay < end ? e.lastWorkingDay : end;
-    const employedDays = Math.round((to.getTime() - from.getTime()) / 86_400_000) + 1;
+    const employedDays = Math.round((to.getTime() - from.getTime()) / DAY) + 1;
     const hol = holidays.forLocation(e.location);
-    // Unpaid leave, counted only for the part that falls in this month and in employment.
-    let lop = unpaidLeave.filter((l) => l.employeeId === e.id).reduce((n, l) => {
-      const a = l.startDate < from ? from : l.startDate, b = l.endDate > to ? to : l.endDate;
-      return b < a ? n : n + countLeaveDays({ startDate: a, endDate: b, startHalf: l.startHalf && a.getTime() === l.startDate.getTime(), endHalf: l.endHalf && b.getTime() === l.endDate.getTime() }, policy, hol);
-    }, 0);
     const days = attendance?.get(e.id)?.filter((d) => trackedFrom && d.date >= trackedFrom) ?? [];
-    lop += days.filter((d) => d.status === 'ABSENT').length + days.filter((d) => d.status === 'HALF_DAY').length * 0.5;
+    /** Unpaid days between two dates: unpaid leave, plus absences when the organisation counts them. */
+    const unpaidBetween = (a0: Date, b0: Date) => {
+      const leave = unpaidLeave.filter((l) => l.employeeId === e.id).reduce((n, l) => {
+        const a = l.startDate < a0 ? a0 : l.startDate, b = l.endDate > b0 ? b0 : l.endDate;
+        return b < a ? n : n + countLeaveDays({ startDate: a, endDate: b, startHalf: l.startHalf && a.getTime() === l.startDate.getTime(), endHalf: l.endHalf && b.getTime() === l.endDate.getTime() }, policy, hol);
+      }, 0);
+      const within = days.filter((d) => d.date >= a0 && d.date <= b0);
+      return leave + within.filter((d) => d.status === 'ABSENT').length + within.filter((d) => d.status === 'HALF_DAY').length * 0.5;
+    };
+    // The salary in force when the period starts, then each change inside it. The first salary on record also covers any days before it.
+    let first = 0;
+    rows.forEach((r, i) => { if (r.effectiveFrom <= from) first = i; });
+    const used = rows.slice(first).filter((r, i) => i === 0 || r.effectiveFrom <= to);
+    const parts: PayPart[] = used.map((r, i) => {
+      const a = i === 0 ? from : r.effectiveFrom;
+      const b = used[i + 1] ? new Date(used[i + 1]!.effectiveFrom.getTime() - DAY) : to;
+      const covered = Math.max(0, Math.round((b.getTime() - a.getTime()) / DAY) + 1);
+      return { structure: readStructure(r), employedDays: covered, lopDays: Math.min(unpaidBetween(a, b), covered) };
+    });
+    const structure = parts.at(-1)!.structure;
+    const stateCode = structure.state ?? locations.get(e.location) ?? null;
+    const rule = stateCode ? rules.get(stateCode) : undefined;
+    if (rule) statesUsed.set(rule.state, rule);
 
     const data = computePayslip({
-      structure: readStructure(row), settings, calendarDays, employedDays, lopDays: Math.min(lop, employedDays),
+      structure, settings, calendarDays, employedDays, lopDays: parts.reduce((n, p) => n + p.lopDays, 0), parts, month: monthNumber, stateRules: rule?.data ?? null,
       adjustments: adjustments.filter((a) => a.employeeId === e.id).map((a) => ({ label: a.label, isEarning: a.isEarning, amount: decryptJson<{ amount: number }>(a.dataEncrypted).amount })),
       loans: settlementFor ? [] : loans.filter((l) => l.employeeId === e.id).map((l) => { const d = decryptJson<LoanData>(l.dataEncrypted); return { id: l.id, label: l.label, emi: d.emi, outstanding: d.outstanding }; }),
     });
@@ -291,13 +372,18 @@ export async function calculate(organizationId: string, month: string, settlemen
     if (data.net === 0) flags.push('ZERO_PAY');
     if (data.lopDays > 5) flags.push('HIGH_LOP');
     if (employedDays < calendarDays) flags.push('PART_MONTH');
+    if (parts.length > 1) flags.push('SALARY_CHANGED');
+    // Professional tax applies to them, but nothing says which state's.
+    if (structure.pt && !rule) flags.push('NO_STATE_RULES');
     if (days.some((d) => d.status === 'MISSING_OUT')) flags.push('MISSING_CLOCK_OUT');
     const before = lastNet.get(e.id);
     if (before && Math.abs(data.net - before) > before * 0.2) flags.push('NET_CHANGE');
     slips.push({ employeeId: e.id, data, flags });
   }
   const sum = (pick: (d: PayslipData) => number) => round2(slips.reduce((n, s) => n + pick(s.data), 0));
-  return { settings, slips, skipped, totals: { headcount: slips.length, totalGross: sum((d) => d.gross), totalDeductions: sum((d) => d.totalDeductions), totalNet: sum((d) => d.net), employerCost: sum((d) => d.employerCost) } };
+  // Kept with the run, so a payslip can always be traced to the rules it was calculated with.
+  const stateRules = Object.fromEntries([...statesUsed].map(([code, r]) => [code, { ruleId: r.id, effectiveFrom: r.effectiveFrom, confirmed: r.confirmed, data: r.data }]));
+  return { settings: { ...settings, stateRules }, slips, skipped, totals: { headcount: slips.length, totalGross: sum((d) => d.gross), totalDeductions: sum((d) => d.totalDeductions), totalNet: sum((d) => d.net), employerCost: sum((d) => d.employerCost) } };
 }
 
 async function writeSlips(tx: Tx, organizationId: string, runId: string, month: string, slips: Awaited<ReturnType<typeof calculate>>['slips']) {
@@ -441,6 +527,8 @@ export async function getRun(user: AuthUser, id: string) {
     id: run.id, month: run.month, status: run.status, headcount: run.headcount, isDemo: run.isDemo,
     totals: { gross: Number(run.totalGross), deductions: Number(run.totalDeductions), net: Number(run.totalNet), employerCost: Number(run.employerCost) },
     skipped: run.skipped as { employeeId: string; name: string; reason: string }[],
+    // States whose rules nobody had confirmed for this financial year when the run was calculated.
+    unconfirmedStates: Object.entries(((run.settings as { stateRules?: Record<string, { confirmed: boolean }> } | null)?.stateRules) ?? {}).filter(([, r]) => !r.confirmed).map(([code]) => ({ code, name: STATES[code] ?? code })),
     preparedBy: name(run.preparedById), computedAt: run.computedAt, submittedAt: run.submittedAt, approvedBy: name(run.approvedById), approvedAt: run.approvedAt, decisionNote: run.decisionNote,
     paidBy: name(run.paidById), paidAt: run.paidAt, paymentReference: run.paymentReference,
     payslips: slips.map((s) => {

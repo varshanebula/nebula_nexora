@@ -58,7 +58,7 @@ check('duplicate email is rejected', (await hr.post('/onboarding', body)).status
 
 // 4–6. Workflow generated, owners assigned, persisted.
 let c = (await hr.get(`/transitions/${id}`)).data;
-check('4. workflow is generated from the template', c.status === 'DRAFT' && c.tasks.length === 19, `${c.tasks.length} tasks`);
+check('4. workflow is generated from the template', c.status === 'DRAFT' && c.tasks.length === 20, `${c.tasks.length} tasks`);
 const owner = (title) => c.tasks.find((t) => t.title === title);
 check('5. tasks go to the right owners', owner('Create directory account').assignee?.name === 'Karthik Iyer' && owner('Review requested system access').assignee?.name === 'Nisha Verma' && owner('Assign a mentor').assignee?.name === 'Aditi Rao' && owner('Verify submitted documents').assignee?.name === 'Ananya Krishnan');
 check('the new employee has no login yet, so their tasks are visibly unassigned', owner('Submit identity and employment documents').assignee === null);
@@ -89,7 +89,7 @@ check('13. task owners are notified on activation', (await it.get('/notification
 
 // 7–8. Owners work their tasks; dependencies are enforced.
 c = (await it.get(`/transitions/${id}`)).data;
-check('7. IT can open the case through their tasks', c.tasks.length === 19 && c.permissions.manage === false);
+check('7. IT can open the case through their tasks', c.tasks.length === 20 && c.permissions.manage === false);
 check('8. a task cannot start before its dependency', (await it.post(`/tasks/${account.id}/status`, { action: 'start' })).status === 409);
 check('8. …or be completed', (await it.post(`/tasks/${account.id}/status`, { action: 'complete' })).status === 409);
 check('IT cannot touch a task that is not theirs', (await it.post(`/tasks/${profile.id}/status`, { action: 'complete' })).status === 403);

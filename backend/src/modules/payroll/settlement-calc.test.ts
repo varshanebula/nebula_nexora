@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS, computePayslip, settingsInput, type Structure } from 
 import { computeSettlement, gratuityYears, settlementInputs, type SettlementFacts } from './settlement-calc.js';
 
 const d = (s: string) => new Date(`${s}T00:00:00Z`);
-const structure: Structure = { monthlyGross: 300_000, basicPercent: null, pf: true, esi: true, pt: true, tds: true };
+const structure: Structure = { monthlyGross: 300_000, basicPercent: null, pf: true, esi: true, pt: true, tds: true, annualCtc: null, state: null };
 const inputs = (over: object = {}) => settlementInputs.parse(over);
 const base = (over: Partial<SettlementFacts> = {}): SettlementFacts => ({
   structure, settings: DEFAULT_SETTINGS, inputs: inputs(), salaryMonth: null, salary: null, leave: [], joiningDate: d('2022-05-15'), lastWorkingDay: d('2026-12-09'), loans: [], assetsHeld: [], ...over,

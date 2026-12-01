@@ -181,7 +181,7 @@ await admin.put('/settings/portal', org.portal);
 console.log('══ Policies and consent ══');
 let pol = (await dev.get('/policies')).data;
 const infosec = pol.items.find((p) => p.title === 'Information security policy');
-check('each person sees what they have and have not accepted', pol.items.length === 3 && !pol.canManage && infosec.acknowledgedAt === null && pol.items.find((p) => p.title === 'Code of conduct').acknowledgedAt !== null && (await dev.get('/auth/me')).data.policiesToRead === 1);
+check('each person sees what they have and have not accepted', pol.items.length === 4 && !pol.canManage && infosec.acknowledgedAt === null && pol.items.find((p) => p.title === 'Code of conduct').acknowledgedAt !== null && (await dev.get('/auth/me')).data.policiesToRead === 1);
 check('accepting must name the version that was read', (await dev.post(`/policies/${infosec.id}/acknowledge`, { version: 7 })).status === 409);
 check('a policy is accepted', (await dev.post(`/policies/${infosec.id}/acknowledge`, { version: 1 })).status === 200 && (await dev.get('/auth/me')).data.policiesToRead === 0);
 check('only people operations publish policies', (await dev.post('/policies', { title: 'My rules', body: 'Everyone must agree with Dev at all times.' })).status === 403 && (await vikram.get('/policies/admin')).status === 403);

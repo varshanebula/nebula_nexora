@@ -77,8 +77,11 @@ check('payroll calculates the month as a draft', r.status === 201 && r.data.stat
 const runId = r.data.id;
 const slip = (name, run = r.data) => run.payslips.find((p) => p.employee.name === name);
 check('the raise, the bonus and the deductions are in the figures', slip('Isha Pillai').gross > 105000 * 0.9 + 15000 - 1 && slip('Dev Malhotra').deductions > 20000 && slip('Rahul Bose').deductions > 10000);
-check('unpaid days reduce pay', slip('Rahul Bose').lopDays >= 1 && slip('Rahul Bose').gross < 140000);
-check('things to review are flagged', slip('Harsh Vardhan').flags.includes('NO_BANK_DETAILS') && slip('Harsh Vardhan').flags.includes('MISSING_CLOCK_OUT') && slip('Tenzin Dorji').flags.includes('NET_CHANGE'));
+// Seeded attendance and leave sit in the days before today, so early in a month they are in last month's run.
+const seededRun = (await payroll.get(`/payroll/runs/${(await payroll.get('/payroll/runs')).data.items.find((x) => x.month === lastMonth).id}`)).data;
+const either = (name, test) => [r.data, seededRun].some((run) => { const p = slip(name, run); return !!p && test(p); });
+check('unpaid days reduce pay', either('Rahul Bose', (p) => p.lopDays >= 1 && p.gross < 140000));
+check('things to review are flagged', slip('Harsh Vardhan').flags.includes('NO_BANK_DETAILS') && either('Harsh Vardhan', (p) => p.flags.includes('MISSING_CLOCK_OUT')) && ['Tenzin Dorji', 'Harsh Vardhan'].some((n) => slip(n).flags.includes('NET_CHANGE')));
 check('nothing is released or applied while it is a draft', (await dev.get('/payroll/me')).data.payslips.length === 1 && (await payroll.get('/payroll/loans')).data.find((l) => l.label === 'Salary advance').outstanding === 6000);
 check('an employee cannot open an unreleased payslip of their own', (await dev.get(`/payroll/payslips/${slip('Dev Malhotra').id}`)).status === 404);
 const before = slip('Dev Malhotra').net;

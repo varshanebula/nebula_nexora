@@ -45,6 +45,8 @@ async function main() {
       db.activityLog.deleteMany({ where }),
       db.aIConversation.deleteMany({ where }),
       db.policyDocument.deleteMany({ where }), // acknowledgements go with it
+      db.workLocation.deleteMany({ where }),
+      db.statutoryRule.deleteMany({ where }),
       db.ticket.deleteMany({ where }),
       db.expenseClaim.deleteMany({ where }),
       db.goal.deleteMany({ where }),
@@ -145,7 +147,7 @@ async function main() {
     { key: 'tenzin', name: 'Tenzin Dorji', title: 'Site Reliability Engineer', dept: 'ENG', role: 'Senior Software Engineer', manager: 'aditi', location: 'Remote', mode: 'REMOTE', joined: day(-38), skills: ['Kubernetes', 'Observability', 'On-call'] },
     { key: 'priya', name: 'Priya Raman', title: 'Head of Product', dept: 'PRD', manager: 'meera', location: 'Bengaluru', joined: yearsAgo(3, 300), login: 'MANAGER', skills: ['Product strategy'] },
     { key: 'neel', name: 'Neel Joshi', title: 'Product Manager', dept: 'PRD', role: 'Product Manager', manager: 'priya', location: 'Pune', joined: yearsAgo(1, 210), skills: ['Roadmapping', 'Analytics'] },
-    { key: 'lakshmi', name: 'Lakshmi Menon', title: 'Product Designer', dept: 'PRD', role: 'Product Designer', manager: 'priya', location: 'Bengaluru', joined: yearsAgo(1, 80), skills: ['Design systems', 'Prototyping', 'CSS'] },
+    { key: 'lakshmi', name: 'Lakshmi Menon', title: 'Product Designer', dept: 'PRD', role: 'Product Designer', manager: 'priya', location: 'Chennai', joined: yearsAgo(1, 80), skills: ['Design systems', 'Prototyping', 'CSS'] },
     { key: 'arjun', name: 'Arjun Kapoor', title: 'Sales Director', dept: 'SAL', manager: 'meera', location: 'Singapore', joined: yearsAgo(4, 10), login: 'MANAGER', skills: ['Enterprise sales'] },
     { key: 'zoya', name: 'Zoya Fernandes', title: 'Senior Account Executive', dept: 'SAL', role: 'Account Executive', manager: 'arjun', location: 'Singapore', joined: yearsAgo(3, 45), status: 'ON_NOTICE', lastDay: day(21), skills: ['Retail accounts', 'Negotiation'] },
     { key: 'manish', name: 'Manish Tiwari', title: 'Sales Operations Analyst', dept: 'SAL', manager: 'arjun', location: 'Pune', joined: yearsAgo(1, 20), skills: ['Salesforce', 'Forecasting'] },
@@ -158,7 +160,7 @@ async function main() {
     { key: 'mira', name: 'Mira Thomas', title: 'Product Analyst', dept: 'PRD', role: 'Product Manager', manager: 'priya', location: 'Remote', mode: 'REMOTE', joined: day(3), status: 'PRE_JOINING', skills: ['SQL', 'Experimentation'] },
     { key: 'kabir', name: 'Kabir Anand', title: 'Account Executive', dept: 'SAL', role: 'Account Executive', manager: 'arjun', location: 'Singapore', joined: day(6), status: 'PRE_JOINING' },
     { key: 'diya', name: 'Diya Banerjee', title: 'Frontend Engineer', dept: 'ENG', role: 'Software Engineer', manager: 'aditi', location: 'Pune', joined: day(2), status: 'PRE_JOINING', login: 'EMPLOYEE', skills: ['React', 'TypeScript'] },
-    { key: 'yash', name: 'Yash Kulkarni', title: 'Security Analyst', dept: 'SEC', role: 'Security Analyst', manager: 'nisha', location: 'Bengaluru', joined: day(20), status: 'PRE_JOINING', type: 'FULL_TIME' },
+    { key: 'yash', name: 'Yash Kulkarni', title: 'Security Analyst', dept: 'SEC', role: 'Security Analyst', manager: 'nisha', location: 'Chennai', joined: day(20), status: 'PRE_JOINING', type: 'FULL_TIME' },
   ];
 
   const emailOf = (name: string) => `${name.toLowerCase().replace(/\s+/g, '.')}@${DOMAIN}`;
@@ -194,7 +196,7 @@ async function main() {
   for (const [code, key] of heads) await db.department.update({ where: { id: dept[code] }, data: { headId: emp[key] } });
 
   // ── Workflow templates ──
-  type TT = { key: string; title: string; owner: TaskOwnerRole; offset: number; critical?: boolean; evidence?: boolean; approval?: boolean; deps?: string[]; desc?: string; gate?: 'RESPONSIBILITY_PLAN' | 'HANDOVER_VALIDATION' | 'ACCESS_REVIEW' | 'ACCESS_CHANGES' | 'ASSET_RETURN' | 'DETAILS_SUBMITTED' | 'DETAILS_VERIFIED' | 'KNOWLEDGE_CAPTURED' };
+  type TT = { key: string; title: string; owner: TaskOwnerRole; offset: number; critical?: boolean; evidence?: boolean; approval?: boolean; deps?: string[]; desc?: string; gate?: 'RESPONSIBILITY_PLAN' | 'HANDOVER_VALIDATION' | 'ACCESS_REVIEW' | 'ACCESS_CHANGES' | 'ASSET_RETURN' | 'DETAILS_SUBMITTED' | 'DETAILS_VERIFIED' | 'KNOWLEDGE_CAPTURED' | 'SALARY_SET' };
   async function createTemplate(name: string, transitionType: 'ONBOARDING' | 'INTERNAL' | 'OFFBOARDING', description: string, tasks: TT[]) {
     const template = await db.workflowTemplate.create({ data: { organizationId, name, description, transitionType } });
     const ids = new Map<string, string>();
@@ -233,6 +235,7 @@ async function main() {
     { key: 'sec_awareness', title: 'Security awareness briefing', owner: 'SECURITY', offset: 2 },
     { key: 'mgr_resp', title: 'Assign initial responsibilities', owner: 'MANAGER', offset: 3 },
     { key: 'emp_training', title: 'Complete required training', owner: 'EMPLOYEE', offset: 5 },
+    { key: 'pay_salary', title: 'Set salary', owner: 'PAYROLL', offset: -3, gate: 'SALARY_SET', desc: 'Record the salary from the offer under Payroll, Salaries. Without it the employee is left out of the first payroll.' },
   ]);
 
   const internalTpl = await createTemplate('Internal transition', 'INTERNAL', 'Role, department, location or manager change for a current employee.', [
@@ -243,6 +246,7 @@ async function main() {
     { key: 'it_access', title: 'Apply approved access changes', owner: 'IT', offset: 0, critical: true, deps: ['sec_review'], gate: 'ACCESS_CHANGES', desc: 'Make each decided change in the real system, then confirm it here.' },
     { key: 'hr_records', title: 'Update employee records', owner: 'HR', offset: 0, critical: true },
     { key: 'emp_training', title: 'Complete role-specific training', owner: 'EMPLOYEE', offset: 10 },
+    { key: 'pay_review', title: 'Review salary', owner: 'PAYROLL', offset: 0, gate: 'SALARY_SET', desc: 'Record the salary that applies after this move under Payroll, Salaries, with the date it starts. Record it even when the amount stays the same, so the review is on file.' },
   ]);
 
   const offboardingTpl = await createTemplate('Standard offboarding', 'OFFBOARDING', 'Departure workflow covering handover, knowledge capture, access review and asset recovery.', [
@@ -738,6 +742,24 @@ async function main() {
   }
 
   // ── Payroll ──
+  // Where people work decides which state's professional tax and welfare fund rules apply.
+  await db.workLocation.createMany({
+    data: [['Bengaluru', 'KA'], ['Pune', 'MH'], ['Chennai', 'TN'], ['Singapore', null], ['Remote', null]].map(([name, state]) => ({ organizationId, isDemo: true, name: name!, state })),
+  });
+  // Illustrative figures, entered from memory and deliberately left unconfirmed: a run says so until someone vouches for them.
+  const noOverride = { monthAmounts: [] };
+  const demoRules: Record<string, object> = {
+    KA: { pt: { enabled: true, frequency: 'MONTHLY', deductIn: [], slabs: [{ upTo: 24_999, amount: 0, ...noOverride }, { upTo: null, amount: 200, monthAmounts: [{ month: 2, amount: 300 }] }] }, lwf: { enabled: true, employee: 20, employer: 40, months: [12] } },
+    MH: { pt: { enabled: true, frequency: 'MONTHLY', deductIn: [], slabs: [{ upTo: 7_500, amount: 0, ...noOverride }, { upTo: 10_000, amount: 175, ...noOverride }, { upTo: null, amount: 200, monthAmounts: [{ month: 2, amount: 300 }] }] }, lwf: { enabled: true, employee: 12, employer: 36, months: [6, 12] } },
+    TN: { pt: { enabled: true, frequency: 'HALF_YEARLY', deductIn: [9, 3], slabs: [{ upTo: 21_000, amount: 0, ...noOverride }, { upTo: 30_000, amount: 135, ...noOverride }, { upTo: 45_000, amount: 315, ...noOverride }, { upTo: 60_000, amount: 690, ...noOverride }, { upTo: 75_000, amount: 1_025, ...noOverride }, { upTo: null, amount: 1_250, ...noOverride }] }, lwf: { enabled: true, employee: 20, employer: 40, months: [12] } },
+  };
+  await db.statutoryRule.createMany({
+    data: Object.entries(demoRules).map(([state, data]) => ({
+      organizationId, isDemo: true, state, effectiveFrom: '2020-04', data, status: 'APPROVED' as const,
+      source: 'Demo figures entered from memory. Not checked against the current state notification.',
+      proposedById: user.gaurav, decidedById: user.meera, decidedAt: ago(400),
+    })),
+  });
   await db.organizationSetting.create({ data: { organizationId, key: 'payroll.settings', value: { ...DEFAULT_SETTINGS, lopFromAbsence: true } } });
   const monthlyGross: Record<string, number> = {
     meera: 450_000, ananya: 180_000, farah: 110_000, vikram: 380_000, aditi: 260_000, dev: 300_000, sana: 210_000, rahul: 140_000, isha: 95_000, tenzin: 190_000,
@@ -750,7 +772,8 @@ async function main() {
       const local = p.location !== 'Singapore';
       return {
         organizationId, isDemo: true, employeeId: emp[p.key]!, effectiveFrom: p.joined, reason: 'Offer letter',
-        dataEncrypted: encryptJson({ monthlyGross: monthlyGross[p.key]!, basicPercent: null, pf: local, esi: local, pt: local, tds: local }),
+        // People working remotely have no office, so the state is named on their salary record. Mira's has not been decided yet.
+        dataEncrypted: encryptJson({ monthlyGross: monthlyGross[p.key]!, basicPercent: null, pf: local, esi: local, pt: local, tds: local, annualCtc: null, state: ({ sana: 'KA', tenzin: 'TN', nisha: 'MH' } as Record<string, string>)[p.key] ?? null }),
         // Nobody sets their own salary: the controller's was set by the COO.
         createdById: p.key === 'gaurav' ? user.meera! : user.gaurav!,
       };
@@ -855,8 +878,10 @@ async function main() {
   const conduct = await policyDoc('Code of conduct', 'POLICY', 'We treat colleagues, customers and partners with respect.\n\n1. No harassment or discrimination of any kind.\n2. Declare conflicts of interest to your manager.\n3. Company and customer information stays confidential, including after you leave.\n4. Raise concerns with your manager or People Operations; nobody is penalised for raising one in good faith.');
   const infosec = await policyDoc('Information security policy', 'POLICY', 'Everyone is responsible for keeping company and customer data safe.\n\n1. Use two-step sign-in on every system that offers it.\n2. Lock your screen when you leave your desk.\n3. Customer data never leaves approved systems.\n4. Report a lost device or a suspected breach to IT within one hour.');
   const privacy = await policyDoc('Employee privacy notice', 'PRIVACY', 'This notice explains what personal data Halcyon Dynamics holds about you and why.\n\nWhat we hold: your contact details, identity numbers (the last four digits of Aadhaar, and PAN), bank account details, and records of your employment such as attendance, leave, pay and reviews.\n\nWhy: to employ and pay you, and to meet legal obligations such as tax and provident fund.\n\nWho sees it: People Operations and payroll, for those purposes only. Identity and bank details are encrypted, and every time someone views them it is recorded.\n\nHow long: for as long as you work here and for a limited period afterwards, after which identity and bank details are deleted.\n\nYour rights: you can ask People Operations what we hold, and to correct anything that is wrong.');
+  // Mirrors DEFAULT_SETTINGS in payroll/calc.ts; the worked examples are the calculator's own output.
+  const payPolicy = await policyDoc('Payroll and compensation policy', 'POLICY', "DEMO DOCUMENT. Fictional company, illustrative rates. It describes the rules NEXORA's payroll is configured with (Payroll > Settings), so a payslip can be checked by hand. Statutory amounts are estimates and must be confirmed by a payroll professional before real salaries are paid.\n\n1. Pay cycle\nSalary is paid monthly. A month's payroll is prepared by Payroll, approved by a different person (an administrator), and only then are payslips released.\n\n2. Salary structure\nEach person has a monthly gross salary with an effective date, and optionally the yearly cost-to-company (CTC) it was worked out from. CTC here means gross pay plus the employer's provident fund and ESI contributions and the gratuity set aside. Gross is split as:\n- Basic pay: 40% of gross\n- House rent allowance (HRA): 50% of basic\n- Special allowance: the remainder\n\n3. Paid days\nPaid days = calendar days employed in the month, less unpaid days. Unpaid days are days of unpaid leave and days marked absent in attendance. Every component is paid in proportion: paid days / calendar days.\n\n4. Deductions\n- Provident fund (PF): 12% of basic, on basic up to Rs 15,000 a month (so at most Rs 1,800). The company contributes the same amount on top.\n- Employee state insurance (ESI): only where monthly gross is Rs 21,000 or less. Employee 0.75%, company 3.25% of earned gross, rounded up.\n- Professional tax and labour welfare fund: these follow the state the person works in (Payroll > State rules). Karnataka and Maharashtra charge professional tax monthly; Tamil Nadu charges it half-yearly, deducted in September and March. Someone at a location with no state has the state named on their salary record.\n- Income tax (TDS): twelve months at the current gross, less a standard deduction of Rs 75,000. No tax if the result is Rs 12,00,000 or less. Otherwise slabs of 0% to Rs 4,00,000, 5% to Rs 8,00,000, 10% to Rs 12,00,000, 15% to Rs 16,00,000, 20% to Rs 20,00,000, 25% to Rs 24,00,000 and 30% above, plus 4% cess. One twelfth is deducted each month, in proportion to paid days.\n- Loan and advance repayments come last and never take pay below zero.\n\n5. Reimbursements and one-off items\nApproved expense claims, bonuses and one-off deductions are added to the first payroll month that is still open and appear as their own lines.\n\n6. Salary revisions\nA revision is recorded by Payroll with an effective date and a reason. A change during a month is paid by the day: the days before it on the old salary, the days from it on the new one. Months already paid are never changed; when an increase is backdated into them, the difference is paid as arrears with the next payroll. A change of role or grade does not change pay by itself: it creates a task for Payroll to review the salary.\n\n7. Leaving\nThe final settlement pays the last month's salary, unused earned leave (basic / 30 per day) and gratuity after 5 completed years (15 days of basic per year, on a 26-day month), less notice not served and any loan balance.\n\n8. Worked examples (30-day month, for someone in Bengaluru, in a month other than February and December)\nA. Gross Rs 60,000, full month: basic 24,000 + HRA 12,000 + special 24,000 = 60,000. PF 1,800, professional tax 200, no income tax. Net pay Rs 58,000. Cost to company Rs 61,800.\nB. Gross Rs 60,000, 2 unpaid days (28 paid): basic 22,400 + HRA 11,200 + special 22,400 = 56,000. PF 1,800, professional tax 200. Net pay Rs 54,000.\nC. Gross Rs 18,000, full month: basic 7,200 + HRA 3,600 + special 7,200. PF 864, ESI 135, no professional tax. Net pay Rs 17,001. Cost to company Rs 19,449.\nD. Gross Rs 1,50,000, full month: basic 60,000 + HRA 30,000 + special 60,000. PF 1,800, professional tax 200, income tax 12,567 (Rs 1,50,800 for the year). Net pay Rs 1,35,433.");
   // Most people have accepted everything. Dev has not yet read the security policy, and joiners have not accepted the privacy notice.
-  const accepted: [string, string[]][] = [[conduct.id, Object.keys(user)], [infosec.id, Object.keys(user).filter((k) => k !== 'dev')], [privacy.id, Object.keys(user).filter((k) => !['diya', 'aarav'].includes(k))]];
+  const accepted: [string, string[]][] = [[conduct.id, Object.keys(user)], [payPolicy.id, Object.keys(user)], [infosec.id, Object.keys(user).filter((k) => k !== 'dev')], [privacy.id, Object.keys(user).filter((k) => !['diya', 'aarav'].includes(k))]];
   await db.policyAcknowledgement.createMany({ data: accepted.flatMap(([policyId, keys]) => keys.map((k) => ({ policyId, userId: user[k]!, version: 1, acknowledgedAt: ago(110) }))) });
 
   const counts = await Promise.all([db.employee.count({ where: { organizationId } }), db.transitionCase.count({ where: { organizationId } }), db.workflowTask.count({ where: { workflow: { transitionCase: { organizationId } } } })]);

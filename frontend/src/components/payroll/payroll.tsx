@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Banknote, Loader2, Pencil, Play, Plus, Search } from "lucide-react";
+import { Banknote, Calculator, Loader2, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -22,24 +22,27 @@ import { ApiError, api, errorMessage } from "@/lib/api";
 import { useCan } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
 import { money, monthName, usePayrollAction, type Breakdown, type LoanView, type RunListItem } from "@/lib/payroll";
-import type { Person } from "@/lib/time";
+import { useLinkedTab, type Person } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { ESTIMATE_NOTE } from "./my-pay";
 import { RunStatusPill } from "./run";
 import { Settlements } from "./settlement";
+import { States } from "./states";
 
 const fieldsOf = (err: unknown) => (err instanceof ApiError ? (err.fields ?? {}) : {});
 const pill = (text: string, tone: "muted" | "ready" | "risk") => <span className={cn("inline-flex h-6 shrink-0 items-center rounded-full px-2 text-xs font-medium whitespace-nowrap", tone === "ready" ? "bg-status-ready/14 text-status-ready" : tone === "risk" ? "bg-status-risk/14 text-status-risk" : "bg-muted text-muted-foreground")}>{text}</span>;
 
 export function Payroll() {
-  const [tab, setTab] = useState("runs");
+  const linked = useLinkedTab();
+  const [picked, setTab] = useState<string | null>(null);
+  const tab = picked ?? (linked && ["runs", "salaries", "extras", "leavers", "rates", "states"].includes(linked) ? linked : "runs");
   return (
     <RequirePermission permission="payroll:view">
       <PageHeader title="Payroll" description="Salaries, monthly runs and payslips. Every figure here is confidential, and each view is recorded." />
       <Tabs value={tab} onValueChange={(v) => setTab(String(v))} className="gap-5">
         <div className="overflow-x-auto">
           <TabsList variant="line" className="h-10 gap-1 border-b">
-            {[["runs", "Monthly runs"], ["salaries", "Salaries"], ["extras", "Adjustments and loans"], ["leavers", "Final settlements"], ["rates", "Rates"]].map(([value, label]) => <TabsTrigger key={value} value={value!} className={TAB_CLASS}>{label}</TabsTrigger>)}
+            {[["runs", "Monthly runs"], ["salaries", "Salaries"], ["extras", "Adjustments and loans"], ["leavers", "Final settlements"], ["rates", "Rates"], ["states", "State rules"]].map(([value, label]) => <TabsTrigger key={value} value={value!} className={TAB_CLASS}>{label}</TabsTrigger>)}
           </TabsList>
         </div>
         <TabsContent value="runs"><Runs /></TabsContent>
@@ -47,6 +50,7 @@ export function Payroll() {
         <TabsContent value="extras"><Extras /></TabsContent>
         <TabsContent value="leavers"><Settlements /></TabsContent>
         <TabsContent value="rates"><Rates /></TabsContent>
+        <TabsContent value="states"><States /></TabsContent>
       </Tabs>
     </RequirePermission>
   );
@@ -114,8 +118,9 @@ function Runs() {
 
 // ── Salaries ──
 
-interface SalaryRow { employee: Person & { status: string; joiningDate: string }; monthlyGross: number | null; effectiveFrom: string | null; isSelf: boolean }
-interface SalaryDetail { employee: { id: string; name: string; jobTitle: string }; current: (Breakdown & { effectiveFrom: string; pf: boolean; esi: boolean; pt: boolean; tds: boolean }) | null; history: { id: string; effectiveFrom: string; monthlyGross: number; reason: string | null; by: string | null }[]; canChange: boolean }
+interface SalaryRow { employee: Person & { status: string; joiningDate: string }; monthlyGross: number | null; annualCtc: number | null; effectiveFrom: string | null; isSelf: boolean }
+interface StateUsed { code: string | null; name: string | null; from: "salary" | "location"; hasRules: boolean }
+interface SalaryDetail { employee: { id: string; name: string; jobTitle: string; location: string }; state: StateUsed; current: (Breakdown & { effectiveFrom: string; pf: boolean; esi: boolean; pt: boolean; tds: boolean; annualCtc: number | null; state: string | null }) | null; history: { id: string; effectiveFrom: string; monthlyGross: number; reason: string | null; by: string | null }[]; canChange: boolean }
 
 function Salaries() {
   const [q, setQ] = useState("");
@@ -135,11 +140,12 @@ function Salaries() {
         <p className="text-sm text-muted-foreground">{missing ? <span className="text-status-risk">{missing} {missing === 1 ? "person has" : "people have"} no salary and will be left out of payroll.</span> : "Everyone has a salary."}</p>
       </div>
       <div className="panel relative overflow-x-auto">
-        <table className="w-full min-w-[40rem] text-sm">
+        <table className="w-full min-w-[46rem] text-sm">
           <thead className="border-b text-xs text-muted-foreground">
             <tr>
               <th scope="col" className="py-2.5 pr-3 pl-5 text-left font-medium">Employee</th>
               <th scope="col" className="px-3 py-2.5 text-right font-medium">Gross a month</th>
+              <th scope="col" className="px-3 py-2.5 text-right font-medium">CTC a year</th>
               <th scope="col" className="px-3 py-2.5 text-left font-medium">Since</th>
               <th scope="col" className="py-2.5 pr-5 pl-3"><span className="sr-only">Actions</span></th>
             </tr>
@@ -152,6 +158,7 @@ function Salaries() {
                   <span className="block text-xs text-muted-foreground">{r.employee.jobTitle}{r.employee.status === "PRE_JOINING" ? ` · joins ${formatDate(r.employee.joiningDate)}` : ""}</span>
                 </th>
                 <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{r.monthlyGross === null ? <span className="font-normal text-status-risk">Not set</span> : money(r.monthlyGross)}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{r.annualCtc ? money(r.annualCtc) : "—"}</td>
                 <td className="px-3 py-2.5 text-muted-foreground">{r.effectiveFrom ? formatDate(r.effectiveFrom) : "—"}</td>
                 <td className="py-1.5 pr-5 pl-3 text-right">
                   <Button size="sm" variant="ghost" onClick={() => setEditing(r)}>{data.canPrepare && !r.isSelf ? <><Pencil aria-hidden />Change</> : "View"}</Button>
@@ -168,21 +175,34 @@ function Salaries() {
 }
 
 function SalaryDialog({ row, today, onClose }: { row: SalaryRow | null; today: string; onClose: () => void }) {
-  const blank = { monthlyGross: "", effectiveFrom: today.slice(0, 10), reason: "", pf: true, esi: true, pt: true, tds: true };
+  const blank = { monthlyGross: "", annualCtc: "", state: "", arrears: false, effectiveFrom: today.slice(0, 10), reason: "", pf: true, esi: true, pt: true, tds: true };
   const [form, setForm] = useState(blank);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [shown, setShown] = useState<SalaryRow | null>(null);
+  const [loaded, setLoaded] = useState<string | null>(null);
   const id = row?.employee.id;
+  const states = useQuery({ queryKey: ["payroll", "states"], queryFn: () => api<{ allStates: { code: string; name: string }[] }>("/payroll/states"), enabled: !!row });
   const detail = useQuery({ queryKey: ["payroll", "salary", id], queryFn: () => api<SalaryDetail>(`/payroll/salaries/${id}`), enabled: !!id });
   if (row !== shown) {
     setShown(row);
-    if (row) { setForm({ ...blank, monthlyGross: row.monthlyGross ? String(row.monthlyGross) : "" }); setErrors({}); }
+    if (row) { setForm({ ...blank, monthlyGross: row.monthlyGross ? String(row.monthlyGross) : "", annualCtc: row.annualCtc ? String(row.annualCtc) : "" }); setErrors({}); setLoaded(null); }
+  }
+  // The state named on the current salary carries over to the next one unless it is changed.
+  if (detail.data && id && loaded !== id) {
+    setLoaded(id);
+    if (detail.data.current?.state) setForm((f) => ({ ...f, state: detail.data.current!.state! }));
   }
   const gross = Number(form.monthlyGross);
-  const structure = { monthlyGross: gross, pf: form.pf, esi: form.esi, pt: form.pt, tds: form.tds };
+  const ctc = Number(form.annualCtc);
+  const structure = { monthlyGross: gross, pf: form.pf, esi: form.esi, pt: form.pt, tds: form.tds, annualCtc: ctc > 0 ? ctc : null, state: form.state || null };
   const canChange = detail.data?.canChange ?? false;
-  const preview = useQuery({ queryKey: ["payroll", "preview", structure], queryFn: () => api<Breakdown>("/payroll/salaries/preview", { method: "POST", body: structure }), enabled: !!row && canChange && gross > 0, placeholderData: keepPreviousData, retry: false });
-  const save = usePayrollAction(() => api(`/payroll/salaries/${id}`, { method: "POST", body: { ...structure, effectiveFrom: form.effectiveFrom, reason: form.reason } }), "Salary recorded.");
+  const preview = useQuery({ queryKey: ["payroll", "preview", structure], queryFn: () => api<Breakdown & { stateUsed?: StateUsed }>("/payroll/salaries/preview", { method: "POST", body: { ...structure, employeeId: id } }), enabled: !!row && canChange && gross > 0, placeholderData: keepPreviousData, retry: false });
+  const save = usePayrollAction(
+    () => api<{ startsOn: string; arrears: { amount: number; month: string } | null }>(`/payroll/salaries/${id}`, { method: "POST", body: { ...structure, effectiveFrom: form.effectiveFrom, reason: form.reason, arrears: form.arrears } }),
+    (r) => (r.arrears ? `Salary recorded from ${formatDate(r.startsOn)}. Arrears of ${money(r.arrears.amount)} will be paid with ${monthName(r.arrears.month)}.` : `Salary recorded from ${formatDate(r.startsOn)}.`),
+  );
+  const fromCtc = usePayrollAction(() => api<{ monthlyGross: number }>("/payroll/salaries/from-ctc", { method: "POST", body: { annualCtc: ctc, pf: form.pf, esi: form.esi } }));
+  const stateUsed = canChangeState(preview.data?.stateUsed, detail.data?.state);
   const set = (patch: Partial<typeof form>) => { setForm((f) => ({ ...f, ...patch })); setErrors({}); };
   const shownBreakdown = canChange ? preview.data : detail.data?.current;
   return (
@@ -196,13 +216,24 @@ function SalaryDialog({ row, today, onClose }: { row: SalaryRow | null; today: s
           {canChange ? (
             <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="flex flex-col gap-2 sm:col-span-2 sm:flex-row sm:items-start">
+                  <Field className="flex-1" label="CTC a year, ₹" error={errors.annualCtc} hint="Optional. Kept for the record; pay is calculated from the gross."><Input className="h-10" type="number" min={0} step={1} inputMode="decimal" value={form.annualCtc} onChange={(e) => set({ annualCtc: e.target.value })} /></Field>
+                  <Button type="button" variant="outline" className="h-10 shrink-0 sm:mt-[1.625rem]" disabled={!(ctc > 0) || fromCtc.isPending} onClick={() => fromCtc.mutate(undefined, { onSuccess: (r) => set({ monthlyGross: String(r.monthlyGross) }) })}>{fromCtc.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Calculator aria-hidden />}Work out gross</Button>
+                </div>
                 <Field label="Gross a month, ₹" required error={errors.monthlyGross}><Input className="h-10" type="number" min={1} step={1} inputMode="decimal" value={form.monthlyGross} onChange={(e) => set({ monthlyGross: e.target.value })} /></Field>
-                <Field label="From" required error={errors.effectiveFrom}><Input type="date" className="h-10" value={form.effectiveFrom} onChange={(e) => set({ effectiveFrom: e.target.value })} /></Field>
+                <Field label="From" required error={errors.effectiveFrom} hint="A change during a month is paid by the day."><Input type="date" className="h-10" value={form.effectiveFrom} onChange={(e) => set({ effectiveFrom: e.target.value })} /></Field>
+                <Field label="State for professional tax" error={errors.state} hint={`Their work location is ${detail.data?.employee.location ?? "…"}.`}>
+                  <NativeSelect value={form.state} onChange={(e) => set({ state: e.target.value })}>
+                    <option value="">Follow the work location</option>
+                    {(states.data?.allStates ?? []).map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
+                  </NativeSelect>
+                </Field>
               </div>
+              <label className="flex items-start gap-2.5 text-sm"><input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={form.arrears} onChange={(e) => set({ arrears: e.target.checked })} /><span>If the date falls in a month already paid, pay the difference as arrears<span className="block text-xs text-muted-foreground">Paid months are never changed. The new salary starts in the first open month and the shortfall is added there as one earning. Only for an increase.</span></span></label>
               <fieldset>
                 <legend className="mb-2 text-sm font-medium">Statutory deductions that apply</legend>
                 <div className="grid grid-cols-2 gap-2">
-                  {([["pf", "Provident fund"], ["esi", "Employee state insurance"], ["pt", "Professional tax"], ["tds", "Income tax (TDS)"]] as const).map(([key, label]) => (
+                  {([["pf", "Provident fund"], ["esi", "Employee state insurance"], ["pt", "Professional tax and welfare fund"], ["tds", "Income tax (TDS)"]] as const).map(([key, label]) => (
                     <label key={key} className="flex items-center gap-2.5 text-sm"><input type="checkbox" className="size-4 accent-primary" checked={form[key]} onChange={(e) => set({ [key]: e.target.checked })} />{label}</label>
                   ))}
                 </div>
@@ -215,10 +246,12 @@ function SalaryDialog({ row, today, onClose }: { row: SalaryRow | null; today: s
               <p className="mb-2 text-xs font-semibold text-muted-foreground">A full month at {money(shownBreakdown.monthlyGross)}</p>
               <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
                 <dt>Basic · HRA · special</dt><dd className="text-right tabular-nums">{money(shownBreakdown.components.basic)} · {money(shownBreakdown.components.hra)} · {money(shownBreakdown.components.special)}</dd>
+                {shownBreakdown.components.allowances.map((a) => <div key={a.label} className="contents"><dt>{a.label}</dt><dd className="text-right tabular-nums">{money(a.amount)}</dd></div>)}
                 {shownBreakdown.deductions.map((d) => <div key={d.code} className="contents"><dt className="text-muted-foreground">{d.label}</dt><dd className="text-right tabular-nums">− {money(d.amount)}</dd></div>)}
                 <dt className="font-semibold">Take-home</dt><dd className="text-right font-semibold tabular-nums">{money(shownBreakdown.net)}</dd>
-                <dt className="text-muted-foreground">Cost to the company</dt><dd className="text-right tabular-nums text-muted-foreground">{money(shownBreakdown.employerCost)}</dd>
+                <dt className="text-muted-foreground">CTC a year, as this organisation defines it</dt><dd className="text-right tabular-nums text-muted-foreground">{money(shownBreakdown.ctc.annual)}</dd>
               </dl>
+              {stateUsed ? <p className={cn("mt-2 text-xs", stateUsed.hasRules || !form.pt ? "text-muted-foreground" : "text-status-risk")}>{stateUsed.name ? `State rules: ${stateUsed.name}${stateUsed.from === "salary" ? ", named on the salary" : ", from the work location"}${stateUsed.hasRules ? "" : ". No rules are approved for it, so nothing will be deducted"}.` : "No state applies to their work location, so no professional tax or welfare fund will be deducted. Choose a state above if one should."} Deductions shown are for this month.</p> : null}
               <p className="mt-2 text-xs text-muted-foreground">{ESTIMATE_NOTE}</p>
             </div>
           ) : detail.isPending && row ? <Skeleton className="h-28 rounded-xl" /> : null}
@@ -240,6 +273,9 @@ function SalaryDialog({ row, today, onClose }: { row: SalaryRow | null; today: s
     </Dialog>
   );
 }
+
+/** The state the live preview used, or else the one on record. */
+const canChangeState = (preview: StateUsed | undefined, saved: StateUsed | undefined) => preview ?? saved ?? null;
 
 // ── Adjustments and loans ──
 
@@ -372,6 +408,8 @@ interface Settings {
   pf: { enabled: boolean; employeeRate: number; employerRate: number; wageCeiling: number };
   esi: { enabled: boolean; employeeRate: number; employerRate: number; grossCeiling: number };
   pt: { enabled: boolean; slabs: { upTo: number | null; amount: number }[] };
+  allowances: { label: string; kind: "FIXED" | "PERCENT_OF_BASIC"; value: number }[];
+  ctc: { employerPf: boolean; employerEsi: boolean; gratuity: boolean };
   tds: { enabled: boolean; standardDeduction: number; rebateLimit: number; cessRate: number; slabs: { upTo: number | null; rate: number }[] };
   lopFromAbsence: boolean;
   encashment: { basis: "BASIC" | "GROSS"; divisor: number };
@@ -394,7 +432,7 @@ function Rates() {
     <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined, { onSuccess: () => setDraft(null), onError: (err) => setProblem(Object.values(fieldsOf(err))[0] ?? errorMessage(err)) }); }}>
       <div role="note" className="rounded-xl border border-status-risk/30 bg-status-risk/8 px-4 py-3 text-sm">
         <p className="font-medium">These rates produce estimates.</p>
-        <p className="mt-0.5 text-muted-foreground">Provident fund, ESI, professional tax and income tax rules differ by state and year and have exceptions this does not model: one set of rates applies to everyone, tax is projected from the current salary without declarations or year-to-date figures, and no returns are filed. Have a payroll professional confirm the figures before paying real salaries.{canEdit ? "" : " Only an administrator can change them."}</p>
+        <p className="mt-0.5 text-muted-foreground">Provident fund, ESI and income tax rules change by year and have exceptions this does not model: tax is projected from the current salary without declarations or year-to-date figures, and no returns are filed. Have a payroll professional confirm the figures before paying real salaries.{canEdit ? "" : " Only an administrator can change them."}</p>
       </div>
       <div className="grid grid-cols-1 gap-5 *:min-w-0 lg:grid-cols-2">
         <Panel title="Salary split" description="How monthly gross is divided. The rest is a special allowance.">
@@ -418,15 +456,35 @@ function Rates() {
             {num("Gross ceiling, ₹", s.esi.grossCeiling, (n) => set({ esi: { ...s.esi, grossCeiling: n } }), 1)}
           </div>
         </Panel>
-        <Panel title="Professional tax" description="By monthly gross" action={toggle("Applies", s.pt.enabled, (v) => set({ pt: { ...s.pt, enabled: v } }))}>
-          <ul className="flex flex-col gap-3">
-            {s.pt.slabs.map((slab, i) => (
-              <li key={i} className="grid grid-cols-2 gap-4">
-                {slab.upTo === null ? <Field label="Gross"><Input className="h-10" disabled value="Above that" /></Field> : num("Gross up to, ₹", slab.upTo, (n) => set({ pt: { ...s.pt, slabs: s.pt.slabs.map((x, j) => (j === i ? { ...x, upTo: n } : x)) } }), 1)}
-                {num("Tax a month, ₹", slab.amount, (n) => set({ pt: { ...s.pt, slabs: s.pt.slabs.map((x, j) => (j === i ? { ...x, amount: n } : x)) } }), 1)}
-              </li>
-            ))}
-          </ul>
+        <Panel title="Allowances" description="Paid out of gross after basic and HRA. What is left is the special allowance." action={canEdit && s.allowances.length < 6 ? <Button type="button" size="sm" variant="outline" onClick={() => set({ allowances: [...s.allowances, { label: "", kind: "FIXED", value: 0 }] })}><Plus aria-hidden />Add</Button> : null}>
+          {s.allowances.length ? (
+            <ul className="flex flex-col gap-3">
+              {s.allowances.map((al, i) => {
+                const change = (patch: Partial<Settings["allowances"][number]>) => set({ allowances: s.allowances.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+                return (
+                  <li key={i} className="grid grid-cols-[1fr_1fr_6rem_auto] items-end gap-3">
+                    <Field label="Name"><Input className="h-10" maxLength={40} disabled={!canEdit} value={al.label} onChange={(e) => change({ label: e.target.value })} /></Field>
+                    <Field label="Worked out as">
+                      <NativeSelect disabled={!canEdit} value={al.kind} onChange={(e) => change({ kind: e.target.value as "FIXED" | "PERCENT_OF_BASIC" })}>
+                        <option value="FIXED">A fixed amount, ₹</option>
+                        <option value="PERCENT_OF_BASIC">% of basic</option>
+                      </NativeSelect>
+                    </Field>
+                    {num("Value", al.value, (n) => change({ value: n }))}
+                    <Button type="button" size="icon" variant="ghost" className="mb-0.5" aria-label={`Remove ${al.label || "allowance"}`} disabled={!canEdit} onClick={() => set({ allowances: s.allowances.filter((_, j) => j !== i) })}><Trash2 aria-hidden /></Button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : <p className="text-sm text-muted-foreground">None. Gross is basic, HRA and a special allowance.</p>}
+        </Panel>
+        <Panel title="What counts as cost-to-company" description="Used when a yearly CTC is turned into a monthly gross">
+          <div className="flex flex-col gap-2.5">
+            {toggle("Employer's provident fund contribution", s.ctc.employerPf, (v) => set({ ctc: { ...s.ctc, employerPf: v } }))}
+            {toggle("Employer's ESI contribution", s.ctc.employerEsi, (v) => set({ ctc: { ...s.ctc, employerEsi: v } }))}
+            {toggle("Gratuity set aside (15 days of basic a year)", s.ctc.gratuity, (v) => set({ ctc: { ...s.ctc, gratuity: v } }))}
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">Professional tax and the labour welfare fund are set per state, under State rules.</p>
         </Panel>
         <Panel title="When someone leaves" description="Used in the full-and-final settlement" className="lg:col-span-2">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">

@@ -90,6 +90,7 @@ enum TaskOwnerRole {
   SECURITY
   EMPLOYEE
   SUCCESSOR
+  PAYROLL
 }
 
 enum TaskStatus {
@@ -182,6 +183,8 @@ enum TaskGate {
   KNOWLEDGE_CAPTURED
   /// The employee's full-and-final settlement has been approved.
   SETTLEMENT_APPROVED
+  /// Payroll has recorded the employee's salary (for a move: since the case was opened).
+  SALARY_SET
 }
 
 enum TransferPlan {
@@ -307,6 +310,8 @@ model Organization {
   goals             Goal[]
   reviewCycles      ReviewCycle[]
   policyDocuments   PolicyDocument[]
+  workLocations     WorkLocation[]
+  statutoryRules    StatutoryRule[]
 }
 
 model User {
@@ -1761,4 +1766,57 @@ model PolicyAcknowledgement {
   user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([policyId, userId, version])
+}
+
+/// A place people work, and the Indian state whose payroll rules apply there.
+model WorkLocation {
+  id             String   @id @default(cuid())
+  organizationId String
+  /// Matches Employee.location.
+  name           String
+  /// State or union territory code (TN, KA, MH…). Null: outside India, or no single state (remote).
+  state          String?
+  isDemo         Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, name])
+}
+
+enum StatutoryRuleStatus {
+  PROPOSED
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+/// One state's professional tax and labour welfare fund rules from a month onwards.
+/// Proposed by payroll, approved by someone else. Approved rows are never edited: a change is a new row.
+model StatutoryRule {
+  id               String              @id @default(cuid())
+  organizationId   String
+  state            String
+  /// YYYY-MM. The first payroll month these rules apply to.
+  effectiveFrom    String
+  /// { pt, lwf }: see stateRulesInput.
+  data             Json
+  /// Where the figures come from: the notification, circular or adviser.
+  source           String
+  status           StatutoryRuleStatus @default(PROPOSED)
+  proposedById     String?
+  decidedById      String?
+  decidedAt        DateTime?
+  decisionNote     String?
+  /// Last time someone confirmed the figures are still current. Set on approval and on re-confirmation.
+  confirmedById    String?
+  confirmedAt      DateTime?
+  confirmationNote String?
+  isDemo           Boolean             @default(false)
+  createdAt        DateTime            @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, state, status, effectiveFrom])
 }

@@ -20,7 +20,7 @@ export async function resolveOwners(
   tx: Tx,
   args: { organizationId: string; employeeId: string; managerEmployeeId: string | null; preferredHrUserId?: string | null },
 ): Promise<OwnerMap> {
-  const firstWithRole = async (systemRole: 'HR' | 'IT' | 'SECURITY') =>
+  const firstWithRole = async (systemRole: 'HR' | 'IT' | 'SECURITY' | 'PAYROLL') =>
     (
       await tx.user.findFirst({
         where: { organizationId: args.organizationId, systemRole, isActive: true },
@@ -40,6 +40,7 @@ export async function resolveOwners(
     MANAGER: await userForEmployee(args.managerEmployeeId),
     EMPLOYEE: await userForEmployee(args.employeeId),
     SUCCESSOR: null, // assigned explicitly during handover planning
+    PAYROLL: await firstWithRole('PAYROLL'),
   };
 }
 

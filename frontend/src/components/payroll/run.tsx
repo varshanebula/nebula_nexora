@@ -104,6 +104,13 @@ function RunBody() {
         ))}
       </ul>
 
+      {run.unconfirmedStates.length ? (
+        <div role="note" className="mb-5 rounded-xl border border-status-risk/30 bg-status-risk/8 px-4 py-3 text-sm">
+          <p className="font-medium">This run uses state rules nobody has confirmed this financial year:{" "}{run.unconfirmedStates.map((s) => s.name).join(", ")}.</p>
+          <p className="mt-0.5 text-muted-foreground">Professional tax and welfare fund figures for {run.unconfirmedStates.length === 1 ? "that state" : "those states"} may be out of date. An administrator can confirm them under Payroll, State rules; recalculate afterwards.</p>
+        </div>
+      ) : null}
+
       {run.skipped.length || flagged.length ? (
         <Panel title="To review" description={serious ? `${serious} need fixing before the transfer can be made` : "Worth a look before approving"} className="mb-5">
           <ul className="flex flex-col gap-2.5 text-sm">
