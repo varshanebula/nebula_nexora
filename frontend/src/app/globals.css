@@ -1,0 +1,226 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * NEXORA design tokens.
+ * Dark graphite is the primary theme; light is fully supported.
+ * Components use semantic tokens only (bg-card, text-muted-foreground,
+ * text-status-blocked …) — never raw hex values.
+ */
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-sans);
+  --font-heading: var(--font-sans);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+
+  /* Brand accents */
+  --color-lavender: var(--lavender);
+  --color-electric: var(--electric);
+
+  /* Readiness / status — always paired with an icon and a label */
+  --color-status-ready: var(--status-ready);
+  --color-status-progress: var(--status-progress);
+  --color-status-risk: var(--status-risk);
+  --color-status-blocked: var(--status-blocked);
+
+  --color-chart-1: var(--lavender);
+  --color-chart-2: var(--electric);
+  --color-chart-3: var(--status-ready);
+  --color-chart-4: var(--status-risk);
+  --color-chart-5: var(--status-blocked);
+
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.33);
+  --radius-2xl: calc(var(--radius) * 1.67);
+  --radius-3xl: calc(var(--radius) * 2);
+
+  --shadow-float: var(--shadow-float);
+  --shadow-panel: var(--shadow-panel);
+
+  /* Motion: one easing, three durations (hover / small interaction / overlay) */
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-hover: 150ms;
+  --duration-ui: 200ms;
+  --duration-overlay: 240ms;
+}
+
+:root {
+  --radius: 0.75rem;
+
+  --background: #f5f5fa;
+  --foreground: #15161d;
+  --card: #ffffff;
+  --card-foreground: #15161d;
+  --popover: #ffffff;
+  --popover-foreground: #15161d;
+  --primary: #5644d8;
+  --primary-foreground: #ffffff;
+  --secondary: #ebebf3;
+  --secondary-foreground: #15161d;
+  --muted: #eeeef5;
+  --muted-foreground: #5a5f6f;
+  --accent: #e8e6f8;
+  --accent-foreground: #15161d;
+  --destructive: #c92a41;
+  --border: rgb(22 24 45 / 10%);
+  --input: rgb(22 24 45 / 16%);
+  --ring: #5644d8;
+
+  --lavender: #5644d8;
+  --electric: #1f5fe0;
+  /* Chart series (categorical), checked for colour-blind separation in both themes. Fixed order: blue, orange, violet. */
+  --viz-1: #257de0;
+  --viz-2: #f47230;
+  --viz-3: #6a4ce2;
+  --status-ready: #0b7a4f;
+  --status-progress: #1f5fe0;
+  --status-risk: #96590a;
+  --status-blocked: #c92a41;
+
+  --glass-bg: rgb(255 255 255 / 72%);
+  --glass-border: rgb(22 24 45 / 9%);
+  --shadow-panel: 0 1px 2px rgb(22 24 45 / 4%), 0 8px 24px -12px rgb(22 24 45 / 10%);
+  --shadow-float: 0 4px 12px rgb(22 24 45 / 6%), 0 24px 48px -16px rgb(22 24 45 / 18%);
+  --ambient-a: rgb(124 104 255 / 14%);
+  --ambient-b: rgb(64 140 255 / 12%);
+}
+
+.dark {
+  --background: #0b0c10;
+  --foreground: #ecedf3;
+  --card: #13151b;
+  --card-foreground: #ecedf3;
+  --popover: #171920;
+  --popover-foreground: #ecedf3;
+  --primary: #a99bff;
+  --primary-foreground: #130f2b;
+  --secondary: #1d2029;
+  --secondary-foreground: #ecedf3;
+  --muted: #191b23;
+  --muted-foreground: #9ea4b5;
+  --accent: #20232e;
+  --accent-foreground: #ecedf3;
+  --destructive: #ff7a85;
+  --border: rgb(255 255 255 / 8%);
+  --input: rgb(255 255 255 / 13%);
+  --ring: #a99bff;
+
+  --lavender: #a99bff;
+  --electric: #5b9dff;
+  --viz-1: #338ced;
+  --viz-2: #e76624;
+  --viz-3: #9887ef;
+  --status-ready: #3ddc97;
+  --status-progress: #5b9dff;
+  --status-risk: #f5b849;
+  --status-blocked: #ff7a85;
+
+  --glass-bg: rgb(22 24 32 / 66%);
+  --glass-border: rgb(255 255 255 / 9%);
+  --shadow-panel: 0 1px 0 rgb(255 255 255 / 3%) inset, 0 12px 32px -18px rgb(0 0 0 / 60%);
+  --shadow-float: 0 1px 0 rgb(255 255 255 / 5%) inset, 0 24px 60px -20px rgb(0 0 0 / 70%);
+  --ambient-a: rgb(124 104 255 / 16%);
+  --ambient-b: rgb(64 140 255 / 11%);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "cv11", "ss01";
+  }
+  /* Soft ambient light behind the whole app; glass surfaces blur it. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(60rem 36rem at 12% -10%, var(--ambient-a), transparent 60%),
+      radial-gradient(52rem 32rem at 92% -6%, var(--ambient-b), transparent 62%);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="menuitem"],
+  summary {
+    cursor: pointer;
+  }
+}
+
+/* Frosted surface. Reserved for floating chrome: top bar, sidebar, menus, dialogs. */
+@utility glass {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-float);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+}
+
+/* Solid content surface used for panels and tables. */
+@utility panel {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-panel);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Printing (payslips): plain paper, no ambient background, no floating chrome or navigation. */
+@media print {
+  body {
+    background: #fff;
+    color: #000;
+  }
+  body::before {
+    display: none;
+  }
+  [data-sonner-toaster] {
+    display: none !important;
+  }
+}

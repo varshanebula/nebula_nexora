@@ -1,0 +1,24 @@
+# Development infrastructure. Only PostgreSQL is containerised for local dev;
+# the backend and frontend run on the host with hot reload.
+# Port 5434 is used on the host to avoid clashing with other local Postgres instances.
+name: nexora
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nexora
+      POSTGRES_PASSWORD: nexora_dev
+      POSTGRES_DB: nexora
+    ports:
+      - "5434:5432"
+    volumes:
+      - nexora_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexora -d nexora"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  nexora_pgdata:

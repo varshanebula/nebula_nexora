@@ -1,0 +1,46 @@
+import { ArrowLeftRight, Banknote, Landmark, LifeBuoy, ReceiptText, Settings, Target, BookOpen, ChartColumn, Clock, FolderKanban, LayoutDashboard, Palmtree, Timer, LayoutTemplate, ListChecks, Sparkles, UserMinus, UserPlus, Users, type LucideIcon } from "lucide-react";
+import type { SystemRole } from "@/lib/auth";
+
+export interface NavItem {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  /** Roles that never see this item. The server enforces access regardless. */
+  hideFor?: SystemRole[];
+  /** If set, only these roles see the item in the menu. */
+  showFor?: SystemRole[];
+  /** Also shown to anyone, whatever their role, who is themselves moving or leaving. */
+  whenInTransition?: boolean;
+}
+
+/**
+ * Primary navigation, filtered by role. A module is listed here only once its pages exist,
+ * so the sidebar never leads to a dead end.
+ */
+export const NAV: NavItem[] = [
+  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/portal", label: "My workspace", icon: Sparkles, showFor: ["EMPLOYEE"], whenInTransition: true },
+  { href: "/attendance", label: "Attendance", icon: Clock },
+  { href: "/leave", label: "Leave", icon: Palmtree },
+  { href: "/timesheets", label: "Timesheets", icon: Timer },
+  { href: "/projects", label: "Projects", icon: FolderKanban },
+  { href: "/pay", label: "My pay", icon: Banknote },
+  { href: "/expenses", label: "Expenses", icon: ReceiptText },
+  { href: "/performance", label: "Performance", icon: Target },
+  { href: "/helpdesk", label: "Helpdesk", icon: LifeBuoy },
+  { href: "/payroll", label: "Payroll", icon: Landmark, showFor: ["ADMIN", "HR", "PAYROLL"] },
+  { href: "/employees", label: "Employees", icon: Users, hideFor: ["EMPLOYEE"] },
+  { href: "/onboarding", label: "Onboarding", icon: UserPlus, hideFor: ["EMPLOYEE", "PAYROLL"] },
+  { href: "/transitions", label: "Transitions", icon: ArrowLeftRight, hideFor: ["EMPLOYEE", "PAYROLL"] },
+  { href: "/offboarding", label: "Offboarding", icon: UserMinus, hideFor: ["EMPLOYEE", "PAYROLL"] },
+  { href: "/responsibilities", label: "Responsibilities", icon: ListChecks },
+  { href: "/knowledge", label: "Knowledge", icon: BookOpen },
+  { href: "/analytics", label: "Analytics", icon: ChartColumn, showFor: ["ADMIN", "HR"] },
+  { href: "/templates", label: "Templates", icon: LayoutTemplate, showFor: ["ADMIN", "HR", "MANAGER"] },
+  { href: "/settings", label: "Settings", icon: Settings },
+];
+
+export const visibleFor = (role: SystemRole | undefined, inTransition = false) =>
+  NAV.filter((item) => !role || (item.whenInTransition && inTransition) || (!item.hideFor?.includes(role) && (!item.showFor || item.showFor.includes(role))));
+
+export const isActive = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);

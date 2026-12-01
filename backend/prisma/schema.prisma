@@ -1,0 +1,1764 @@
+// NEXORA — Employee Transition Intelligence Platform
+// Every tenant-owned table carries organizationId; all queries are scoped by it.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────── Enums ─────────────────────────
+
+/// Permission role of a login account (not the job role).
+enum SystemRole {
+  ADMIN
+  HR
+  MANAGER
+  IT
+  SECURITY
+  EMPLOYEE
+  /// Prepares payroll. Sees salaries; cannot approve what it prepared.
+  PAYROLL
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERN
+}
+
+enum WorkMode {
+  ONSITE
+  HYBRID
+  REMOTE
+}
+
+enum EmploymentStatus {
+  PRE_JOINING
+  ACTIVE
+  ON_NOTICE
+  DEPARTED
+}
+
+enum TransitionType {
+  ONBOARDING
+  INTERNAL
+  OFFBOARDING
+}
+
+enum InternalTransitionKind {
+  ROLE_CHANGE
+  DEPARTMENT_CHANGE
+  TEAM_TRANSFER
+  LOCATION_CHANGE
+  PROMOTION
+  MANAGER_CHANGE
+  WORK_ARRANGEMENT_CHANGE
+}
+
+enum DepartureType {
+  RESIGNATION
+  TERMINATION
+  RETIREMENT
+  CONTRACT_END
+  OTHER
+}
+
+enum TransitionStatus {
+  DRAFT
+  PENDING_APPROVAL
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum WorkflowStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+}
+
+/// Which function owns a task. Used to route template tasks to people.
+enum TaskOwnerRole {
+  HR
+  IT
+  MANAGER
+  SECURITY
+  EMPLOYEE
+  SUCCESSOR
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  BLOCKED
+  COMPLETED
+  SKIPPED
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum ApprovalStatus {
+  NOT_REQUIRED
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum RequirementKind {
+  ACCESS
+  EQUIPMENT
+  TRAINING
+}
+
+enum Frequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  AD_HOC
+}
+
+enum HandoverStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  HANDED_OVER
+}
+
+enum ValidationStatus {
+  NOT_VALIDATED
+  PENDING
+  VALIDATED
+}
+
+enum KnowledgeType {
+  PROJECT
+  OPERATIONAL_PROCEDURE
+  DEPLOYMENT_PROCEDURE
+  INCIDENT_RESOLUTION
+  BUSINESS_PROCESS
+  CUSTOMER
+  TECHNICAL_ARCHITECTURE
+  RECURRING_RESPONSIBILITY
+  TROUBLESHOOTING
+}
+
+/// Handover lifecycle. VERIFIED is only reachable through every prior step.
+enum KnowledgeStatus {
+  CAPTURED
+  STRUCTURED
+  OWNER_APPROVED
+  SUCCESSOR_VALIDATED
+  VERIFIED
+}
+
+/// A condition the server checks before a task may be completed.
+enum TaskGate {
+  NONE
+  /// Every responsibility on the case has a decided plan (and successors where needed).
+  RESPONSIBILITY_PLAN
+  /// Every responsibility on the case has been validated by whoever takes it over.
+  HANDOVER_VALIDATION
+  /// Every access entry under review has a decision.
+  ACCESS_REVIEW
+  /// Every decided access change has been confirmed as applied.
+  ACCESS_CHANGES
+  /// Every asset held by the employee is returned or written off.
+  ASSET_RETURN
+  /// The employee has submitted every required personal detail.
+  DETAILS_SUBMITTED
+  /// HR has verified every required personal detail.
+  DETAILS_VERIFIED
+  /// Knowledge for the case is captured and approved by its owner.
+  KNOWLEDGE_CAPTURED
+  /// The employee's full-and-final settlement has been approved.
+  SETTLEMENT_APPROVED
+}
+
+enum TransferPlan {
+  UNDECIDED
+  TRANSFER
+  SPLIT
+  TEAM
+  UNASSIGNED
+}
+
+enum AccessStatus {
+  ACTIVE
+  PENDING_GRANT
+  REVOKED
+  DENIED
+}
+
+enum AccessDecision {
+  GRANT
+  DENY
+  REVOKE
+  RETAIN
+}
+
+enum AssetStatus {
+  ASSIGNED
+  RETURNED
+  WRITTEN_OFF
+}
+
+/// Personal details HR collects from an employee. Which ones are required is an organisation setting.
+enum DetailKind {
+  AADHAAR
+  PAN
+  BANK_ACCOUNT
+  ADDRESS
+  PHONE
+}
+
+enum DetailStatus {
+  NOT_SUBMITTED
+  SUBMITTED
+  VERIFIED
+  REJECTED
+}
+
+enum NotificationType {
+  TASK_ASSIGNED
+  TASK_DUE_SOON
+  TASK_OVERDUE
+  TRANSITION_CREATED
+  TRANSITION_BLOCKED
+  APPROVAL_REQUIRED
+  DOCUMENT_REVIEW_REQUIRED
+  KNOWLEDGE_VALIDATION_REQUIRED
+  RESPONSIBILITY_REASSIGNED
+  EMPLOYEE_JOINING_SOON
+  DEPARTURE_APPROACHING
+  LEAVE_REQUESTED
+  LEAVE_DECIDED
+  ATTENDANCE_CORRECTION
+  TIMESHEET_SUBMITTED
+  TIMESHEET_DECIDED
+  PAYROLL_APPROVAL
+  PAYSLIP_AVAILABLE
+  EXPENSE_SUBMITTED
+  EXPENSE_DECIDED
+  HELPDESK_TICKET
+  HELPDESK_REPLY
+  REVIEW_DUE
+  REVIEW_SHARED
+  POLICY_PUBLISHED
+  SECURITY_ALERT
+}
+
+enum AIMessageRole {
+  USER
+  ASSISTANT
+}
+
+// ───────────────────────── Tenancy & identity ─────────────────────────
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  /// True for the seeded demonstration organisation.
+  isDemo    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  users             User[]
+  employees         Employee[]
+  departments       Department[]
+  roles             Role[]
+  transitionCases   TransitionCase[]
+  workflowTemplates WorkflowTemplate[]
+  responsibilities  Responsibility[]
+  knowledgeItems    KnowledgeItem[]
+  documents         Document[]
+  notifications     Notification[]
+  activityLogs      ActivityLog[]
+  aiConversations   AIConversation[]
+  settings          OrganizationSetting[]
+  accessGrants      AccessGrant[]
+  assets            Asset[]
+  employeeDetails   EmployeeDetail[]
+  leaveTypes        LeaveType[]
+  leaveRequests     LeaveRequest[]
+  leaveLedger       LeaveLedgerEntry[]
+  holidays          Holiday[]
+  attendanceDays    AttendanceDay[]
+  regularisations   AttendanceRegularisation[]
+  projects          Project[]
+  timesheets        Timesheet[]
+  salaryStructures  SalaryStructure[]
+  payrollRuns       PayrollRun[]
+  payslips          Payslip[]
+  payAdjustments    PayAdjustment[]
+  loans             Loan[]
+  finalSettlements  FinalSettlement[]
+  expenseClaims     ExpenseClaim[]
+  tickets           Ticket[]
+  goals             Goal[]
+  reviewCycles      ReviewCycle[]
+  policyDocuments   PolicyDocument[]
+}
+
+model User {
+  id                 String     @id @default(cuid())
+  organizationId     String
+  email              String     @unique
+  passwordHash       String
+  name               String
+  systemRole         SystemRole @default(EMPLOYEE)
+  isActive           Boolean    @default(true)
+  /// The employee record this login belongs to, if any.
+  employeeId         String?    @unique
+  lastLoginAt        DateTime?
+  passwordChangedAt  DateTime?
+  /// The shared secret for the authenticator app, encrypted. Set during setup; in use once twoFactorEnabledAt is set.
+  twoFactorSecret    String?
+  twoFactorEnabledAt DateTime?
+  /// The last time-step a code was accepted for, so a code cannot be used twice.
+  twoFactorLastStep  Int?
+  /// SHA-256 of each unused recovery code.
+  recoveryCodes      String[]   @default([])
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  organization            Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee                Employee?                  @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  sessions                Session[]
+  assignedTasks           WorkflowTask[]             @relation("TaskAssignee")
+  completedTasks          WorkflowTask[]             @relation("TaskCompletedBy")
+  createdCases            TransitionCase[]           @relation("CaseCreatedBy")
+  approvedCases           TransitionCase[]           @relation("CaseApprovedBy")
+  notifications           Notification[]
+  activityLogs            ActivityLog[]
+  documents               Document[]
+  aiConversations         AIConversation[]
+  accessDecisions         AccessGrant[]              @relation("AccessDecidedBy")
+  accessConfirmations     AccessGrant[]              @relation("AccessConfirmedBy")
+  assetVerifications      Asset[]
+  validations             Responsibility[]           @relation("ResponsibilityValidatedBy")
+  detailVerifications     EmployeeDetail[]
+  knowledgeVerified       KnowledgeItem[]            @relation("KnowledgeVerifiedBy")
+  invitesSent             UserInvite[]
+  leaveDecisions          LeaveRequest[]
+  leaveLedgerEntries      LeaveLedgerEntry[]
+  regularisationDecisions AttendanceRegularisation[]
+  timesheetDecisions      Timesheet[]
+  ticketsRaised           Ticket[]                   @relation("TicketRequester")
+  ticketsAssigned         Ticket[]                   @relation("TicketAssignee")
+  ticketMessages          TicketMessage[]
+  passwordResets          PasswordReset[]
+  loginChallenges         LoginChallenge[]
+  policyAcknowledgements  PolicyAcknowledgement[]
+
+  @@index([organizationId])
+}
+
+/// A one-time link that lets an employee set a password and get a login.
+model UserInvite {
+  id          String    @id @default(cuid())
+  employeeId  String
+  /// SHA-256 of the token in the link; the token itself is never stored.
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  employee  Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  createdBy User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  /// SHA-256 of the opaque cookie token; the raw token is never stored.
+  tokenHash String   @unique
+  expiresAt DateTime
+  userAgent String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// ───────────────────────── Organisation structure ─────────────────────────
+
+model Department {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  code           String
+  headId         String?  @unique
+  createdAt      DateTime @default(now())
+
+  organization         Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  head                 Employee?               @relation("DepartmentHead", fields: [headId], references: [id], onDelete: SetNull)
+  employees            Employee[]              @relation("EmployeeDepartment")
+  roles                Role[]
+  responsibilities     Responsibility[]
+  workflowTemplates    WorkflowTemplate[]
+  casesFrom            TransitionCase[]        @relation("CaseFromDepartment")
+  casesTo              TransitionCase[]        @relation("CaseToDepartment")
+  requirements         DepartmentRequirement[]
+  teamResponsibilities Responsibility[]        @relation("ResponsibilityTeam")
+
+  @@unique([organizationId, code])
+  @@unique([organizationId, name])
+}
+
+/// Something everyone in a department needs, whatever their role.
+model DepartmentRequirement {
+  id           String          @id @default(cuid())
+  departmentId String
+  kind         RequirementKind
+  name         String
+
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@unique([departmentId, kind, name])
+}
+
+/// A job role (position). Its requirements drive readiness and access planning.
+model Role {
+  id             String   @id @default(cuid())
+  organizationId String
+  title          String
+  level          String?
+  description    String?
+  departmentId   String?
+  createdAt      DateTime @default(now())
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  department   Department?       @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  requirements RoleRequirement[]
+  employees    Employee[]
+  casesFrom    TransitionCase[]  @relation("CaseFromRole")
+  casesTo      TransitionCase[]  @relation("CaseToRole")
+
+  @@unique([organizationId, title])
+}
+
+model RoleRequirement {
+  id     String          @id @default(cuid())
+  roleId String
+  kind   RequirementKind
+  name   String
+
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, kind, name])
+}
+
+model Employee {
+  id             String           @id @default(cuid())
+  organizationId String
+  employeeCode   String
+  fullName       String
+  email          String
+  /// Where to reach someone before they have a work mailbox (portal invitations).
+  personalEmail  String?
+  avatarUrl      String?
+  jobTitle       String
+  departmentId   String?
+  roleId         String?
+  managerId      String?
+  employmentType EmploymentType   @default(FULL_TIME)
+  location       String
+  workMode       WorkMode         @default(HYBRID)
+  joiningDate    DateTime         @db.Date
+  lastWorkingDay DateTime?        @db.Date
+  status         EmploymentStatus @default(ACTIVE)
+  skills         String[]         @default([])
+  isDemo         Boolean          @default(false)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization       Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  department         Department?                @relation("EmployeeDepartment", fields: [departmentId], references: [id], onDelete: SetNull)
+  role               Role?                      @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  manager            Employee?                  @relation("EmployeeManager", fields: [managerId], references: [id], onDelete: SetNull)
+  reports            Employee[]                 @relation("EmployeeManager")
+  headOf             Department?                @relation("DepartmentHead")
+  user               User?
+  transitionCases    TransitionCase[]           @relation("CaseEmployee")
+  casesAsNewManager  TransitionCase[]           @relation("CaseToManager")
+  casesAsOldManager  TransitionCase[]           @relation("CaseFromManager")
+  casesAsMentor      TransitionCase[]           @relation("CaseMentor")
+  successorRows      ResponsibilitySuccessor[]
+  accessGrants       AccessGrant[]
+  assets             Asset[]
+  details            EmployeeDetail[]
+  invites            UserInvite[]
+  responsibilities   Responsibility[]           @relation("ResponsibilityOwner")
+  successorFor       Responsibility[]           @relation("ResponsibilitySuccessor")
+  knowledgeOwned     KnowledgeItem[]            @relation("KnowledgeOwner")
+  knowledgeSucceeded KnowledgeItem[]            @relation("KnowledgeSuccessor")
+  documents          Document[]
+  activityLogs       ActivityLog[]
+  leaveRequests      LeaveRequest[]
+  leaveLedger        LeaveLedgerEntry[]
+  attendanceDays     AttendanceDay[]
+  regularisations    AttendanceRegularisation[]
+  managedProjects    Project[]
+  allocations        ProjectAllocation[]
+  timesheets         Timesheet[]
+  salaryStructures   SalaryStructure[]
+  payslips           Payslip[]
+  payAdjustments     PayAdjustment[]
+  loans              Loan[]
+  finalSettlement    FinalSettlement?
+  expenseClaims      ExpenseClaim[]
+  goals              Goal[]
+  reviews            Review[]                   @relation("ReviewSubject")
+  reviewsToWrite     Review[]                   @relation("ReviewReviewer")
+
+  @@unique([organizationId, employeeCode])
+  @@unique([organizationId, email])
+  @@index([organizationId, status])
+  @@index([departmentId])
+  @@index([managerId])
+}
+
+// ───────────────────────── Transitions & workflow ─────────────────────────
+
+model TransitionCase {
+  id             String                  @id @default(cuid())
+  organizationId String
+  type           TransitionType
+  internalKind   InternalTransitionKind?
+  departureType  DepartureType?
+  status         TransitionStatus        @default(DRAFT)
+  employeeId     String
+  /// Joining date, effective date, or last working day depending on type.
+  targetDate     DateTime                @db.Date
+  notes          String?
+
+  // Snapshot of the state before an internal transition, and the proposed state.
+  fromDepartmentId String?
+  fromRoleId       String?
+  fromManagerId    String?
+  fromJobTitle     String?
+  fromLocation     String?
+  fromWorkMode     WorkMode?
+  toDepartmentId   String?
+  toRoleId         String?
+  toManagerId      String?
+  toJobTitle       String?
+  toLocation       String?
+  toWorkMode       WorkMode?
+
+  /// Buddy assigned by the manager during onboarding.
+  mentorId     String?
+  /// First-day agenda shown in the employee portal: [{ time, title }].
+  firstDayPlan Json?
+
+  createdById  String?
+  approvedById String?
+  approvedAt   DateTime?
+  /// First moment the readiness engine reported READY (for time-to-readiness analytics).
+  readyAt      DateTime?
+  completedAt  DateTime?
+  isDemo       Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee         Employee          @relation("CaseEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
+  fromDepartment   Department?       @relation("CaseFromDepartment", fields: [fromDepartmentId], references: [id], onDelete: SetNull)
+  toDepartment     Department?       @relation("CaseToDepartment", fields: [toDepartmentId], references: [id], onDelete: SetNull)
+  fromRole         Role?             @relation("CaseFromRole", fields: [fromRoleId], references: [id], onDelete: SetNull)
+  toRole           Role?             @relation("CaseToRole", fields: [toRoleId], references: [id], onDelete: SetNull)
+  fromManager      Employee?         @relation("CaseFromManager", fields: [fromManagerId], references: [id], onDelete: SetNull)
+  toManager        Employee?         @relation("CaseToManager", fields: [toManagerId], references: [id], onDelete: SetNull)
+  createdBy        User?             @relation("CaseCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  approvedBy       User?             @relation("CaseApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  mentor           Employee?         @relation("CaseMentor", fields: [mentorId], references: [id], onDelete: SetNull)
+  requirements     CaseRequirement[]
+  accessGrants     AccessGrant[]
+  workflow         Workflow?
+  responsibilities Responsibility[]
+  knowledgeItems   KnowledgeItem[]
+  documents        Document[]
+  activityLogs     ActivityLog[]
+
+  @@index([organizationId, type, status])
+  @@index([employeeId])
+  @@index([targetDate])
+}
+
+/// Equipment, access or training this specific transition needs (starts from the role, editable per case).
+model CaseRequirement {
+  id               String          @id @default(cuid())
+  transitionCaseId String
+  kind             RequirementKind
+  name             String
+
+  transitionCase TransitionCase @relation(fields: [transitionCaseId], references: [id], onDelete: Cascade)
+
+  @@unique([transitionCaseId, kind, name])
+}
+
+model WorkflowTemplate {
+  id             String         @id @default(cuid())
+  organizationId String
+  name           String
+  description    String?
+  transitionType TransitionType
+  /// Optional: template applies to one department only.
+  departmentId   String?
+  isActive       Boolean        @default(true)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  department   Department?            @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  tasks        WorkflowTemplateTask[]
+  workflows    Workflow[]
+
+  @@unique([organizationId, name])
+}
+
+model WorkflowTemplateTask {
+  id               String        @id @default(cuid())
+  templateId       String
+  title            String
+  description      String?
+  ownerRole        TaskOwnerRole
+  /// Days relative to the case target date (negative = before).
+  dueOffsetDays    Int           @default(0)
+  priority         Priority      @default(MEDIUM)
+  isCritical       Boolean       @default(false)
+  requiresEvidence Boolean       @default(false)
+  requiresApproval Boolean       @default(false)
+  gate             TaskGate      @default(NONE)
+  sortOrder        Int           @default(0)
+
+  template     WorkflowTemplate         @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  dependencies TemplateTaskDependency[] @relation("TemplateTaskDependsOn")
+  dependents   TemplateTaskDependency[] @relation("TemplateTaskRequiredBy")
+
+  @@index([templateId])
+}
+
+model TemplateTaskDependency {
+  taskId          String
+  dependsOnTaskId String
+
+  task      WorkflowTemplateTask @relation("TemplateTaskDependsOn", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOn WorkflowTemplateTask @relation("TemplateTaskRequiredBy", fields: [dependsOnTaskId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, dependsOnTaskId])
+}
+
+model Workflow {
+  id               String         @id @default(cuid())
+  transitionCaseId String         @unique
+  templateId       String?
+  status           WorkflowStatus @default(DRAFT)
+  activatedAt      DateTime?
+  createdAt        DateTime       @default(now())
+
+  transitionCase TransitionCase    @relation(fields: [transitionCaseId], references: [id], onDelete: Cascade)
+  template       WorkflowTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  tasks          WorkflowTask[]
+}
+
+model WorkflowTask {
+  id               String         @id @default(cuid())
+  workflowId       String
+  title            String
+  description      String?
+  ownerRole        TaskOwnerRole
+  assigneeId       String?
+  dueDate          DateTime       @db.Date
+  priority         Priority       @default(MEDIUM)
+  status           TaskStatus     @default(PENDING)
+  isCritical       Boolean        @default(false)
+  requiresEvidence Boolean        @default(false)
+  requiresApproval Boolean        @default(false)
+  approvalStatus   ApprovalStatus @default(NOT_REQUIRED)
+  gate             TaskGate       @default(NONE)
+  blockedReason    String?
+  completedAt      DateTime?
+  completedById    String?
+  sortOrder        Int            @default(0)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  workflow     Workflow         @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  assignee     User?            @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  completedBy  User?            @relation("TaskCompletedBy", fields: [completedById], references: [id], onDelete: SetNull)
+  dependencies TaskDependency[] @relation("TaskDependsOn")
+  dependents   TaskDependency[] @relation("TaskRequiredBy")
+  documents    Document[]
+
+  @@index([workflowId])
+  @@index([assigneeId, status])
+  @@index([dueDate])
+}
+
+model TaskDependency {
+  taskId          String
+  dependsOnTaskId String
+
+  task      WorkflowTask @relation("TaskDependsOn", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOn WorkflowTask @relation("TaskRequiredBy", fields: [dependsOnTaskId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, dependsOnTaskId])
+}
+
+// ───────────────────────── Responsibilities & knowledge ─────────────────────────
+
+model Responsibility {
+  id                  String           @id @default(cuid())
+  organizationId      String
+  name                String
+  description         String?
+  ownerId             String?
+  proposedSuccessorId String?
+  departmentId        String?
+  priority            Priority         @default(MEDIUM)
+  frequency           Frequency        @default(AD_HOC)
+  associatedProjects  String[]         @default([])
+  associatedSystems   String[]         @default([])
+  documentationUrl    String?
+  needsDocumentation  Boolean          @default(false)
+  /// What happens to this responsibility when its owner moves or leaves.
+  transferPlan        TransferPlan     @default(UNDECIDED)
+  /// Set when the plan is TEAM: the department that takes it on collectively.
+  teamDepartmentId    String?
+  handoverStatus      HandoverStatus   @default(NOT_STARTED)
+  validationStatus    ValidationStatus @default(NOT_VALIDATED)
+  handedOverAt        DateTime?
+  validatedAt         DateTime?
+  validatedById       String?
+  /// The transition that is currently migrating this responsibility, if any.
+  transitionCaseId    String?
+  isDemo              Boolean          @default(false)
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  organization      Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  owner             Employee?                 @relation("ResponsibilityOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  proposedSuccessor Employee?                 @relation("ResponsibilitySuccessor", fields: [proposedSuccessorId], references: [id], onDelete: SetNull)
+  department        Department?               @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  transitionCase    TransitionCase?           @relation(fields: [transitionCaseId], references: [id], onDelete: SetNull)
+  teamDepartment    Department?               @relation("ResponsibilityTeam", fields: [teamDepartmentId], references: [id], onDelete: SetNull)
+  validatedBy       User?                     @relation("ResponsibilityValidatedBy", fields: [validatedById], references: [id], onDelete: SetNull)
+  /// Everyone taking this on: one row for a transfer, several for a split.
+  successors        ResponsibilitySuccessor[]
+  knowledgeItems    KnowledgeItem[]
+
+  @@index([organizationId])
+  @@index([ownerId])
+  @@index([transitionCaseId])
+}
+
+/**
+ * One personal detail of an employee (identity number, bank account, address…).
+ * The values are encrypted; only a display-safe summary (`masked`) is stored in
+ * the clear. Full Aadhaar numbers are never stored — only the last four digits.
+ */
+model EmployeeDetail {
+  id              String       @id @default(cuid())
+  organizationId  String
+  employeeId      String
+  kind            DetailKind
+  status          DetailStatus @default(NOT_SUBMITTED)
+  /// AES-256-GCM ciphertext of the field values (JSON).
+  dataEncrypted   String?
+  /// What may be shown without revealing the value, e.g. { "number": "XXXX XXXX 1234" }.
+  masked          Json?
+  rejectionReason String?
+  submittedAt     DateTime?
+  verifiedAt      DateTime?
+  verifiedById    String?
+  isDemo          Boolean      @default(false)
+  updatedAt       DateTime     @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  verifiedBy   User?        @relation(fields: [verifiedById], references: [id], onDelete: SetNull)
+  documents    Document[]
+
+  @@unique([employeeId, kind])
+  @@index([organizationId, status])
+}
+
+model ResponsibilitySuccessor {
+  responsibilityId String
+  employeeId       String
+
+  responsibility Responsibility @relation(fields: [responsibilityId], references: [id], onDelete: Cascade)
+  employee       Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@id([responsibilityId, employeeId])
+}
+
+/**
+ * A record that an employee has (or should get) access to a system.
+ * NEXORA does not change access in other systems: a person decides, another
+ * person applies the change there and confirms it here.
+ */
+model AccessGrant {
+  id               String          @id @default(cuid())
+  organizationId   String
+  employeeId       String
+  system           String
+  level            String?
+  status           AccessStatus    @default(ACTIVE)
+  /// Set while a transition has this entry under review.
+  transitionCaseId String?
+  decision         AccessDecision?
+  decisionNote     String?
+  decidedById      String?
+  decidedAt        DateTime?
+  /// Who confirmed the change was actually made in the target system.
+  confirmedById    String?
+  confirmedAt      DateTime?
+  isDemo           Boolean         @default(false)
+  createdAt        DateTime        @default(now())
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee       Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  transitionCase TransitionCase? @relation(fields: [transitionCaseId], references: [id], onDelete: SetNull)
+  decidedBy      User?           @relation("AccessDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  confirmedBy    User?           @relation("AccessConfirmedBy", fields: [confirmedById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, status])
+  @@index([transitionCaseId])
+}
+
+model Asset {
+  id             String      @id @default(cuid())
+  organizationId String
+  name           String
+  assetTag       String
+  category       String
+  employeeId     String?
+  status         AssetStatus @default(ASSIGNED)
+  /// Condition on return, or why it was written off.
+  returnNote     String?
+  returnedAt     DateTime?
+  verifiedById   String?
+  isDemo         Boolean     @default(false)
+  createdAt      DateTime    @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee?    @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  verifiedBy   User?        @relation(fields: [verifiedById], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, assetTag])
+  @@index([employeeId, status])
+}
+
+model KnowledgeItem {
+  id                   String          @id @default(cuid())
+  organizationId       String
+  title                String
+  type                 KnowledgeType
+  status               KnowledgeStatus @default(CAPTURED)
+  ownerId              String
+  successorId          String?
+  responsibilityId     String?
+  transitionCaseId     String?
+  /// Raw answers to the guided capture questions (flexible question set).
+  rawAnswers           Json            @default("{}")
+  /// Structured documentation sections (summary, purpose, procedure, …).
+  content              Json            @default("{}")
+  ownerApprovedAt      DateTime?
+  successorValidatedAt DateTime?
+  verifiedAt           DateTime?
+  /// Who confirmed it as verified (the owner's manager or People Operations).
+  verifiedById         String?
+  /// Questions from the successor when they send it back to the owner.
+  reviewNote           String?
+  isDemo               Boolean         @default(false)
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  owner          Employee        @relation("KnowledgeOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  successor      Employee?       @relation("KnowledgeSuccessor", fields: [successorId], references: [id], onDelete: SetNull)
+  responsibility Responsibility? @relation(fields: [responsibilityId], references: [id], onDelete: SetNull)
+  transitionCase TransitionCase? @relation(fields: [transitionCaseId], references: [id], onDelete: SetNull)
+  verifiedBy     User?           @relation("KnowledgeVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  documents      Document[]
+
+  @@index([organizationId, status])
+  @@index([ownerId])
+}
+
+// ───────────────────────── Documents, notifications, audit ─────────────────────────
+
+model Document {
+  id               String   @id @default(cuid())
+  organizationId   String
+  name             String
+  /// Key in private object storage; never exposed to clients directly.
+  storageKey       String   @unique
+  mimeType         String
+  sizeBytes        Int
+  uploadedById     String?
+  employeeId       String?
+  transitionCaseId String?
+  taskId           String?
+  knowledgeItemId  String?
+  /// Proof for a personal detail (e.g. a PAN card). Readable only by the employee and HR.
+  employeeDetailId String?
+  createdAt        DateTime @default(now())
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  uploadedBy     User?           @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  employee       Employee?       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  transitionCase TransitionCase? @relation(fields: [transitionCaseId], references: [id], onDelete: SetNull)
+  task           WorkflowTask?   @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  knowledgeItem  KnowledgeItem?  @relation(fields: [knowledgeItemId], references: [id], onDelete: SetNull)
+  employeeDetail EmployeeDetail? @relation(fields: [employeeDetailId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([employeeId])
+}
+
+model Notification {
+  id             String           @id @default(cuid())
+  organizationId String
+  userId         String
+  type           NotificationType
+  title          String
+  body           String?
+  /// In-app path to open, e.g. /employees/abc.
+  link           String?
+  readAt         DateTime?
+  /// Set for scheduled reminders so the same reminder is never created twice.
+  dedupeKey      String?          @unique
+  createdAt      DateTime         @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
+}
+
+/// Append-only audit trail. Rows are never updated.
+model ActivityLog {
+  id               String   @id @default(cuid())
+  organizationId   String
+  actorId          String?
+  action           String
+  entityType       String
+  entityId         String
+  summary          String
+  metadata         Json?
+  employeeId       String?
+  transitionCaseId String?
+  createdAt        DateTime @default(now())
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actor          User?           @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  employee       Employee?       @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  transitionCase TransitionCase? @relation(fields: [transitionCaseId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([employeeId])
+  @@index([transitionCaseId])
+}
+
+// ───────────────────────── AI & settings ─────────────────────────
+
+model AIConversation {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String
+  title          String?
+  /// Page context the conversation was opened from, e.g. "employee:abc".
+  contextRef     String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages     AIMessage[]
+
+  @@index([userId, updatedAt])
+}
+
+model AIMessage {
+  id             String        @id @default(cuid())
+  conversationId String
+  role           AIMessageRole
+  content        String
+  createdAt      DateTime      @default(now())
+
+  conversation AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model OrganizationSetting {
+  id             String   @id @default(cuid())
+  organizationId String
+  key            String
+  value          Json
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, key])
+}
+
+// ───────────────────────── Leave and attendance ─────────────────────────
+
+enum LeaveAccrual {
+  /// The whole entitlement on 1 January (pro-rated for joiners).
+  UPFRONT
+  /// One twelfth at the start of each month.
+  MONTHLY
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum LeaveLedgerKind {
+  GRANT
+  CARRY_FORWARD
+  TAKEN
+  REVERSAL
+  ADJUSTMENT
+}
+
+model LeaveType {
+  id              String       @id @default(cuid())
+  organizationId  String
+  name            String
+  code            String
+  /// Days granted per calendar year. Ignored when balance is not tracked.
+  annualDays      Decimal      @default(0) @db.Decimal(5, 1)
+  accrual         LeaveAccrual @default(UPFRONT)
+  /// Unused days carried into the next year, at most. Zero means the balance lapses.
+  carryForwardMax Decimal      @default(0) @db.Decimal(5, 1)
+  isPaid          Boolean      @default(true)
+  /// False for leave without a balance, e.g. unpaid leave.
+  tracksBalance   Boolean      @default(true)
+  allowHalfDay    Boolean      @default(true)
+  /// Unused days are paid out when someone leaves.
+  encashable      Boolean      @default(false)
+  isActive        Boolean      @default(true)
+  sortOrder       Int          @default(0)
+  createdAt       DateTime     @default(now())
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  requests     LeaveRequest[]
+  ledger       LeaveLedgerEntry[]
+
+  @@unique([organizationId, code])
+}
+
+/// Append-only. A balance is the sum of its entries, so every change is explained.
+model LeaveLedgerEntry {
+  id             String          @id @default(cuid())
+  organizationId String
+  employeeId     String
+  leaveTypeId    String
+  year           Int
+  kind           LeaveLedgerKind
+  /// Signed: grants are positive, leave taken is negative.
+  days           Decimal         @db.Decimal(6, 2)
+  note           String?
+  leaveRequestId String?
+  actorId        String?
+  /// Makes scheduled grants idempotent.
+  dedupeKey      String?         @unique
+  createdAt      DateTime        @default(now())
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  leaveType    LeaveType     @relation(fields: [leaveTypeId], references: [id], onDelete: Cascade)
+  leaveRequest LeaveRequest? @relation(fields: [leaveRequestId], references: [id], onDelete: SetNull)
+  actor        User?         @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, year, leaveTypeId])
+}
+
+model LeaveRequest {
+  id             String        @id @default(cuid())
+  organizationId String
+  employeeId     String
+  leaveTypeId    String
+  startDate      DateTime      @db.Date
+  endDate        DateTime      @db.Date
+  /// The first day starts at midday / the last day ends at midday.
+  startHalf      Boolean       @default(false)
+  endHalf        Boolean       @default(false)
+  /// Working days covered, fixed when the request is made.
+  days           Decimal       @db.Decimal(5, 1)
+  reason         String?
+  status         RequestStatus @default(PENDING)
+  decidedById    String?
+  decidedAt      DateTime?
+  decisionNote   String?
+  isDemo         Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  leaveType    LeaveType          @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  decidedBy    User?              @relation(fields: [decidedById], references: [id], onDelete: SetNull)
+  ledger       LeaveLedgerEntry[]
+
+  @@index([employeeId, startDate])
+  @@index([organizationId, status, startDate])
+}
+
+model Holiday {
+  id             String   @id @default(cuid())
+  organizationId String
+  date           DateTime @db.Date
+  name           String
+  /// Empty means every location.
+  location       String   @default("")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, date, location])
+}
+
+/// One row per employee per calendar day, in the organisation time zone.
+model AttendanceDay {
+  id             String    @id @default(cuid())
+  organizationId String
+  employeeId     String
+  date           DateTime  @db.Date
+  firstIn        DateTime?
+  lastOut        DateTime?
+  workedMinutes  Int       @default(0)
+  /// Set while the employee is clocked in.
+  openSince      DateTime?
+  /// True once an approved correction replaced the recorded times.
+  regularised    Boolean   @default(false)
+  isDemo         Boolean   @default(false)
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  punches      AttendancePunch[]
+
+  @@unique([employeeId, date])
+  @@index([organizationId, date])
+}
+
+/// The raw clock events behind a day. Never edited.
+model AttendancePunch {
+  id     String   @id @default(cuid())
+  dayId  String
+  at     DateTime
+  isIn   Boolean
+  /// WEB or CORRECTION
+  source String   @default("WEB")
+
+  day AttendanceDay @relation(fields: [dayId], references: [id], onDelete: Cascade)
+
+  @@index([dayId, at])
+}
+
+model AttendanceRegularisation {
+  id             String        @id @default(cuid())
+  organizationId String
+  employeeId     String
+  date           DateTime      @db.Date
+  clockIn        DateTime
+  clockOut       DateTime
+  reason         String
+  status         RequestStatus @default(PENDING)
+  decidedById    String?
+  decidedAt      DateTime?
+  decisionNote   String?
+  isDemo         Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  decidedBy    User?        @relation(fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, date])
+  @@index([organizationId, status])
+}
+
+// ───────────────────────── Projects and timesheets ─────────────────────────
+
+enum ProjectStatus {
+  ACTIVE
+  ON_HOLD
+  CLOSED
+}
+
+enum TimesheetStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+model Project {
+  id             String        @id @default(cuid())
+  organizationId String
+  code           String
+  name           String
+  /// Who the work is for. Empty for internal work.
+  client         String?
+  description    String?
+  /// Whether time on this project counts as billable.
+  billable       Boolean       @default(true)
+  /// Anyone may log time here without being allocated, e.g. training or internal meetings.
+  openToAll      Boolean       @default(false)
+  status         ProjectStatus @default(ACTIVE)
+  startDate      DateTime      @db.Date
+  endDate        DateTime?     @db.Date
+  managerId      String?
+  isDemo         Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  organization  Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  manager       Employee?           @relation(fields: [managerId], references: [id], onDelete: SetNull)
+  allocations   ProjectAllocation[]
+  entries       TimesheetEntry[]
+  expenseClaims ExpenseClaim[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, status])
+}
+
+/// A share of someone's working time planned for a project over a period.
+model ProjectAllocation {
+  id         String    @id @default(cuid())
+  projectId  String
+  employeeId String
+  /// Per cent of their working time, 5 to 100.
+  percent    Int
+  role       String?
+  startDate  DateTime  @db.Date
+  endDate    DateTime? @db.Date
+  createdAt  DateTime  @default(now())
+
+  project  Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, startDate])
+  @@index([projectId])
+}
+
+/// One per employee per week (weeks start on Monday).
+model Timesheet {
+  id              String          @id @default(cuid())
+  organizationId  String
+  employeeId      String
+  weekStart       DateTime        @db.Date
+  status          TimesheetStatus @default(DRAFT)
+  totalMinutes    Int             @default(0)
+  billableMinutes Int             @default(0)
+  submittedAt     DateTime?
+  decidedById     String?
+  decidedAt       DateTime?
+  decisionNote    String?
+  isDemo          Boolean         @default(false)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  decidedBy    User?            @relation(fields: [decidedById], references: [id], onDelete: SetNull)
+  entries      TimesheetEntry[]
+
+  @@unique([employeeId, weekStart])
+  @@index([organizationId, status, weekStart])
+}
+
+model TimesheetEntry {
+  id          String   @id @default(cuid())
+  timesheetId String
+  projectId   String
+  date        DateTime @db.Date
+  minutes     Int
+  /// Copied from the project when the time is logged, so later changes to the project do not rewrite history.
+  billable    Boolean
+  note        String?
+
+  timesheet Timesheet @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@unique([timesheetId, projectId, date])
+  @@index([projectId, date])
+}
+
+// ───────────────────────── Payroll ─────────────────────────
+// Every amount that belongs to one person is stored encrypted (AES-256-GCM, same key as
+// personal details). Only organisation-level totals on a run are stored in the clear.
+
+enum PayrollRunStatus {
+  DRAFT
+  /// Waiting for someone other than the preparer to approve.
+  SUBMITTED
+  APPROVED
+  /// Someone recorded that the bank transfer was made.
+  PAID
+}
+
+enum PayItemStatus {
+  OPEN
+  APPLIED
+  CANCELLED
+}
+
+/// What someone is paid from a date onwards. A change adds a row; nothing is overwritten.
+model SalaryStructure {
+  id             String   @id @default(cuid())
+  organizationId String
+  employeeId     String
+  effectiveFrom  DateTime @db.Date
+  /// { monthlyGross, basicPercent, pf, esi, pt, tds }
+  dataEncrypted  String
+  reason         String?
+  createdById    String?
+  isDemo         Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, effectiveFrom])
+}
+
+model PayrollRun {
+  id               String           @id @default(cuid())
+  organizationId   String
+  /// YYYY-MM
+  month            String
+  status           PayrollRunStatus @default(DRAFT)
+  headcount        Int              @default(0)
+  totalGross       Decimal          @default(0) @db.Decimal(14, 2)
+  totalDeductions  Decimal          @default(0) @db.Decimal(14, 2)
+  totalNet         Decimal          @default(0) @db.Decimal(14, 2)
+  employerCost     Decimal          @default(0) @db.Decimal(14, 2)
+  /// The rates this run was calculated with.
+  settings         Json
+  /// Employees left out, each with the reason: [{ employeeId, name, reason }].
+  skipped          Json             @default("[]")
+  preparedById     String?
+  computedAt       DateTime         @default(now())
+  submittedAt      DateTime?
+  approvedById     String?
+  approvedAt       DateTime?
+  decisionNote     String?
+  paidById         String?
+  paidAt           DateTime?
+  paymentReference String?
+  isDemo           Boolean          @default(false)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  payslips     Payslip[]
+
+  @@unique([organizationId, month])
+}
+
+model Payslip {
+  id             String   @id @default(cuid())
+  organizationId String
+  runId          String
+  employeeId     String
+  month          String
+  payableDays    Decimal  @db.Decimal(5, 2)
+  lopDays        Decimal  @db.Decimal(5, 2)
+  /// Earnings, deductions, employer contributions and net pay.
+  dataEncrypted  String
+  /// Things a reviewer should look at, e.g. NO_BANK_DETAILS. Codes only, never amounts.
+  flags          String[] @default([])
+  /// True once the run is approved: the employee can see it.
+  released       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  run          PayrollRun   @relation(fields: [runId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, employeeId])
+  @@index([employeeId, month])
+}
+
+/// A one-off earning or deduction for a month: a bonus, a reimbursement, a recovery.
+model PayAdjustment {
+  id             String        @id @default(cuid())
+  organizationId String
+  employeeId     String
+  month          String
+  isEarning      Boolean
+  label          String
+  /// { amount, note }
+  dataEncrypted  String
+  status         PayItemStatus @default(OPEN)
+  runId          String?
+  createdById    String?
+  isDemo         Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, month, status])
+}
+
+/// A loan or salary advance, repaid by a fixed deduction each month.
+model Loan {
+  id             String        @id @default(cuid())
+  organizationId String
+  employeeId     String
+  label          String
+  /// First month a repayment is deducted, YYYY-MM.
+  startMonth     String
+  /// { principal, emi, outstanding, repayments: [{ month, amount }] }
+  dataEncrypted  String
+  /// OPEN while there is something left to repay.
+  status         PayItemStatus @default(OPEN)
+  createdById    String?
+  isDemo         Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+}
+
+/// What someone is owed, and owes, when they leave. One per employee.
+model FinalSettlement {
+  id               String           @id @default(cuid())
+  organizationId   String
+  employeeId       String           @unique
+  /// The last working day the figures were calculated for.
+  lastWorkingDay   DateTime         @db.Date
+  /// The month whose salary this settlement pays (YYYY-MM), so the regular payroll run leaves the person out. Null if that month was already paid.
+  salaryMonth      String?
+  status           PayrollRunStatus @default(DRAFT)
+  /// Inputs, every line and the net amount.
+  dataEncrypted    String
+  /// Things a reviewer should look at. Codes only.
+  flags            String[]         @default([])
+  preparedById     String?
+  computedAt       DateTime         @default(now())
+  submittedAt      DateTime?
+  approvedById     String?
+  approvedAt       DateTime?
+  decisionNote     String?
+  paidById         String?
+  paidAt           DateTime?
+  paymentReference String?
+  isDemo           Boolean          @default(false)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+}
+
+// ───────────────────────── Expenses ─────────────────────────
+
+enum ExpenseStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+/// One expense someone paid for and wants back. Approved claims are repaid through payroll.
+model ExpenseClaim {
+  id              String        @id @default(cuid())
+  organizationId  String
+  employeeId      String
+  title           String
+  category        String
+  expenseDate     DateTime      @db.Date
+  amount          Decimal       @db.Decimal(12, 2)
+  description     String?
+  /// Why it is over the policy limit, when it is.
+  justification   String?
+  projectId       String?
+  status          ExpenseStatus @default(DRAFT)
+  /// Policy checks that did not pass, e.g. OVER_LIMIT. Shown to the approver.
+  flags           String[]      @default([])
+  receiptKey      String?
+  receiptName     String?
+  receiptMime     String?
+  submittedAt     DateTime?
+  decidedById     String?
+  decidedAt       DateTime?
+  decisionNote    String?
+  /// The payroll adjustment that repays it, and the month it was added to.
+  payAdjustmentId String?
+  payMonth        String?
+  isDemo          Boolean       @default(false)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  project      Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, createdAt])
+  @@index([organizationId, status])
+}
+
+// ───────────────────────── Helpdesk ─────────────────────────
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  /// Waiting for the person who raised it to reply.
+  WAITING
+  RESOLVED
+  CLOSED
+}
+
+model Ticket {
+  id              String       @id @default(cuid())
+  organizationId  String
+  /// Counts up per organisation: the number people quote.
+  number          Int
+  requesterId     String
+  /// PAYROLL, LEAVE, ATTENDANCE, IT, POLICY, DOCUMENTS or OTHER. Decides which team sees it.
+  category        String
+  subject         String
+  status          TicketStatus @default(OPEN)
+  priority        Priority     @default(MEDIUM)
+  assigneeId      String?
+  firstResponseAt DateTime?
+  resolvedAt      DateTime?
+  isDemo          Boolean      @default(false)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  requester    User            @relation("TicketRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  assignee     User?           @relation("TicketAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  messages     TicketMessage[]
+
+  @@unique([organizationId, number])
+  @@index([organizationId, status, category])
+  @@index([requesterId])
+}
+
+model TicketMessage {
+  id        String   @id @default(cuid())
+  ticketId  String
+  authorId  String?
+  body      String
+  /// A note between the people handling the ticket. Never shown to whoever raised it.
+  internal  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author User?  @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
+}
+
+// ───────────────────────── Performance ─────────────────────────
+
+enum GoalStatus {
+  ACTIVE
+  DONE
+  DROPPED
+}
+
+enum CycleStatus {
+  DRAFT
+  ACTIVE
+  CLOSED
+}
+
+enum ReviewStatus {
+  /// The employee is writing their self-assessment.
+  SELF_PENDING
+  /// The manager is writing theirs.
+  MANAGER_PENDING
+  /// The manager's review has been shared with the employee.
+  SHARED
+  /// The employee has read and acknowledged it.
+  ACKNOWLEDGED
+}
+
+model Goal {
+  id             String     @id @default(cuid())
+  organizationId String
+  employeeId     String
+  title          String
+  description    String?
+  dueDate        DateTime?  @db.Date
+  /// 0 to 100.
+  progress       Int        @default(0)
+  status         GoalStatus @default(ACTIVE)
+  createdById    String?
+  isDemo         Boolean    @default(false)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  updates      GoalUpdate[]
+
+  @@index([employeeId, status])
+}
+
+/// A progress check-in on a goal.
+model GoalUpdate {
+  id        String   @id @default(cuid())
+  goalId    String
+  authorId  String?
+  progress  Int
+  note      String?
+  createdAt DateTime @default(now())
+
+  goal Goal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@index([goalId, createdAt])
+}
+
+model ReviewCycle {
+  id             String      @id @default(cuid())
+  organizationId String
+  name           String
+  periodStart    DateTime    @db.Date
+  periodEnd      DateTime    @db.Date
+  selfDueDate    DateTime    @db.Date
+  managerDueDate DateTime    @db.Date
+  status         CycleStatus @default(DRAFT)
+  createdById    String?
+  launchedAt     DateTime?
+  closedAt       DateTime?
+  isDemo         Boolean     @default(false)
+  createdAt      DateTime    @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  reviews      Review[]
+
+  @@index([organizationId, status])
+}
+
+model Review {
+  id                String       @id @default(cuid())
+  cycleId           String
+  employeeId        String
+  /// Whoever writes the manager's review: the employee's manager when the cycle was launched.
+  reviewerId        String?
+  status            ReviewStatus @default(SELF_PENDING)
+  /// The employee's own assessment, encrypted.
+  selfEncrypted     String?
+  selfSubmittedAt   DateTime?
+  /// The manager's assessment and rating, encrypted. Hidden from the employee until shared.
+  managerEncrypted  String?
+  sharedAt          DateTime?
+  /// The employee's response on acknowledging, encrypted.
+  responseEncrypted String?
+  acknowledgedAt    DateTime?
+  updatedAt         DateTime     @updatedAt
+
+  cycle    ReviewCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  employee Employee    @relation("ReviewSubject", fields: [employeeId], references: [id], onDelete: Cascade)
+  reviewer Employee?   @relation("ReviewReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+
+  @@unique([cycleId, employeeId])
+  @@index([reviewerId, status])
+}
+
+// ───────────────────────── Account security, policies and consent ─────────────────────────
+
+/// A one-time link for choosing a new password.
+model PasswordReset {
+  id          String    @id @default(cuid())
+  userId      String
+  /// SHA-256 of the token in the link; the token itself is never stored.
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  /// Set when an administrator created the link for someone.
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// The gap between a correct password and a correct two-step code. Short-lived.
+model LoginChallenge {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
+/// A policy or notice people are asked to read. Changing the text can start a new version that must be acknowledged again.
+model PolicyDocument {
+  id                      String   @id @default(cuid())
+  organizationId          String
+  title                   String
+  body                    String
+  /// POLICY, or PRIVACY for the notice about how personal data is used.
+  kind                    String   @default("POLICY")
+  version                 Int      @default(1)
+  requiresAcknowledgement Boolean  @default(true)
+  isActive                Boolean  @default(true)
+  publishedAt             DateTime @default(now())
+  createdById             String?
+  isDemo                  Boolean  @default(false)
+  updatedAt               DateTime @updatedAt
+
+  organization     Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  acknowledgements PolicyAcknowledgement[]
+
+  @@index([organizationId, isActive])
+}
+
+/// A record that one person accepted one version of one document. Never edited or removed while the account exists.
+model PolicyAcknowledgement {
+  id             String   @id @default(cuid())
+  policyId       String
+  userId         String
+  version        Int
+  acknowledgedAt DateTime @default(now())
+  ipAddress      String?
+
+  policy PolicyDocument @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([policyId, userId, version])
+}
