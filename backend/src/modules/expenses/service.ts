@@ -144,7 +144,7 @@ export async function removeClaim(user: AuthUser, id: string) {
   if (row.receiptKey) await storage.remove(row.receiptKey).catch(() => {});
 }
 
-const RECEIPT_TYPES: Record<string, { ext: string[]; magic: number[] }> = {
+export const RECEIPT_TYPES: Record<string, { ext: string[]; magic: number[] }> = {
   'application/pdf': { ext: ['pdf'], magic: [0x25, 0x50, 0x44, 0x46] },
   'image/png': { ext: ['png'], magic: [0x89, 0x50, 0x4e, 0x47] },
   'image/jpeg': { ext: ['jpg', 'jpeg'], magic: [0xff, 0xd8, 0xff] },
@@ -245,7 +245,8 @@ export async function decideClaim(user: AuthUser, id: string, input: z.infer<typ
     if (!done.count) throw conflict(`This claim is ${row.status === 'DRAFT' ? 'no longer submitted' : `already ${row.status.toLowerCase()}`}.`);
     if (month) {
       // Repaid through payroll: a one-off earning, visible in that month's run and on the payslip.
-      const adjustment = await tx.payAdjustment.create({ data: { organizationId: user.organizationId, employeeId: row.employeeId, month, isEarning: true, label: `Expense: ${row.title}`.slice(0, 60), dataEncrypted: encryptJson({ amount: Number(row.amount), note: `Approved expense claim (${row.category.toLowerCase()})` }), createdById: user.id } });
+      const adjustment = await tx.payAdjustment.create({ data: { organizationId: user.organizationId, employeeId: row.employeeId, month, isEarning: true, label: `Expense: ${row.title}`.slice(0, 60), // A repaid expense is not income, so it is left out of the tax calculation.
+        dataEncrypted: encryptJson({ amount: Number(row.amount), taxable: false, note: `Approved expense claim (${row.category.toLowerCase()})` }), createdById: user.id } });
       await tx.expenseClaim.update({ where: { id }, data: { payAdjustmentId: adjustment.id, payMonth: month } });
     }
     await audit(user, { action: input.decision === 'APPROVE' ? 'expense.approved' : 'expense.rejected', entityType: 'ExpenseClaim', entityId: id, employeeId: row.employeeId, summary: `${input.decision === 'APPROVE' ? 'Approved' : 'Rejected'} ${row.employee.fullName}'s expense claim (${row.category.toLowerCase()})` }, tx);

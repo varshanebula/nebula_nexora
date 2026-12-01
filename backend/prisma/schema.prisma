@@ -258,6 +258,7 @@ enum NotificationType {
   REVIEW_SHARED
   POLICY_PUBLISHED
   SECURITY_ALERT
+  TAX_DECLARATION
 }
 
 enum AIMessageRole {
@@ -311,6 +312,7 @@ model Organization {
   reviewCycles      ReviewCycle[]
   policyDocuments   PolicyDocument[]
   workLocations     WorkLocation[]
+  taxDeclarations   TaxDeclaration[]
   statutoryRules    StatutoryRule[]
 }
 
@@ -523,6 +525,7 @@ model Employee {
   allocations        ProjectAllocation[]
   timesheets         Timesheet[]
   salaryStructures   SalaryStructure[]
+  taxDeclarations    TaxDeclaration[]
   payslips           Payslip[]
   payAdjustments     PayAdjustment[]
   loans              Loan[]
@@ -1819,4 +1822,33 @@ model StatutoryRule {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, state, status, effectiveFrom])
+}
+
+enum TaxRegime {
+  NEW
+  OLD
+}
+
+/// One person's income-tax choices for a financial year: the regime, what they expect to
+/// claim, the proofs, and what a previous employer paid and deducted.
+model TaxDeclaration {
+  id             String    @id @default(cuid())
+  organizationId String
+  employeeId     String
+  /// "2026-27": April 2026 to March 2027.
+  financialYear  String
+  regime         TaxRegime @default(NEW)
+  /// Set when the employee first saves. After that only payroll changes the regime.
+  regimeChosenAt DateTime?
+  /// { items, metro, previous }: amounts, proof file keys and verification. See payroll/tax.ts.
+  dataEncrypted  String
+  isDemo         Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, financialYear])
+  @@index([organizationId, financialYear])
 }

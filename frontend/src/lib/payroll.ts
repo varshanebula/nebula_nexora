@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { errorMessage } from "./api";
 import type { Person } from "./time";
 
-/** Types and helpers for payroll, state rules and "My pay". */
+/** Types and helpers for payroll, state rules, tax and "My pay". */
 
 export type RunStatus = "DRAFT" | "SUBMITTED" | "APPROVED" | "PAID";
 export const RUN_STATUS: Record<RunStatus, { label: string; className: string }> = {
@@ -25,6 +25,7 @@ export const FLAG: Record<string, { label: string; serious?: boolean }> = {
   MISSING_CLOCK_OUT: { label: "Attendance has a missing clock-out" },
   PART_MONTH: { label: "Joined or left mid-month" },
   SALARY_CHANGED: { label: "Salary changed during the month" },
+  PROOFS_PENDING: { label: "Tax proofs not yet verified, so their declared deductions no longer count" },
   NO_STATE_RULES: { label: "No state rules apply, so no professional tax was deducted", serious: true },
 };
 
@@ -32,6 +33,16 @@ export interface Line {
   code: string;
   label: string;
   amount: number;
+}
+export interface TaxWorking {
+  regime: "NEW" | "OLD";
+  income: number;
+  reductions: { label: string; amount: number }[];
+  taxableIncome: number;
+  taxForYear: number;
+  alreadyDeducted: number;
+  monthsLeft: number;
+  assumedMonths: number;
 }
 export interface Breakdown {
   monthlyGross: number;
@@ -103,6 +114,7 @@ export interface Payslip {
   totalDeductions: number;
   net: number;
   employerCost: number;
+  tax?: TaxWorking;
 }
 export interface LoanView {
   id: string;

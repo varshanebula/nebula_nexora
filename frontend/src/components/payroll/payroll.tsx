@@ -28,6 +28,7 @@ import { ESTIMATE_NOTE } from "./my-pay";
 import { RunStatusPill } from "./run";
 import { Settlements } from "./settlement";
 import { States } from "./states";
+import { TaxDeclarations } from "./tax";
 
 const fieldsOf = (err: unknown) => (err instanceof ApiError ? (err.fields ?? {}) : {});
 const pill = (text: string, tone: "muted" | "ready" | "risk") => <span className={cn("inline-flex h-6 shrink-0 items-center rounded-full px-2 text-xs font-medium whitespace-nowrap", tone === "ready" ? "bg-status-ready/14 text-status-ready" : tone === "risk" ? "bg-status-risk/14 text-status-risk" : "bg-muted text-muted-foreground")}>{text}</span>;
@@ -35,20 +36,21 @@ const pill = (text: string, tone: "muted" | "ready" | "risk") => <span className
 export function Payroll() {
   const linked = useLinkedTab();
   const [picked, setTab] = useState<string | null>(null);
-  const tab = picked ?? (linked && ["runs", "salaries", "extras", "leavers", "rates", "states"].includes(linked) ? linked : "runs");
+  const tab = picked ?? (linked && ["runs", "salaries", "extras", "leavers", "tax", "rates", "states"].includes(linked) ? linked : "runs");
   return (
     <RequirePermission permission="payroll:view">
       <PageHeader title="Payroll" description="Salaries, monthly runs and payslips. Every figure here is confidential, and each view is recorded." />
       <Tabs value={tab} onValueChange={(v) => setTab(String(v))} className="gap-5">
         <div className="overflow-x-auto">
           <TabsList variant="line" className="h-10 gap-1 border-b">
-            {[["runs", "Monthly runs"], ["salaries", "Salaries"], ["extras", "Adjustments and loans"], ["leavers", "Final settlements"], ["rates", "Rates"], ["states", "State rules"]].map(([value, label]) => <TabsTrigger key={value} value={value!} className={TAB_CLASS}>{label}</TabsTrigger>)}
+            {[["runs", "Monthly runs"], ["salaries", "Salaries"], ["extras", "Adjustments and loans"], ["leavers", "Final settlements"], ["tax", "Tax declarations"], ["rates", "Rates"], ["states", "State rules"]].map(([value, label]) => <TabsTrigger key={value} value={value!} className={TAB_CLASS}>{label}</TabsTrigger>)}
           </TabsList>
         </div>
         <TabsContent value="runs"><Runs /></TabsContent>
         <TabsContent value="salaries"><Salaries /></TabsContent>
         <TabsContent value="extras"><Extras /></TabsContent>
         <TabsContent value="leavers"><Settlements /></TabsContent>
+        <TabsContent value="tax"><TaxDeclarations /></TabsContent>
         <TabsContent value="rates"><Rates /></TabsContent>
         <TabsContent value="states"><States /></TabsContent>
       </Tabs>
@@ -274,7 +276,7 @@ function SalaryDialog({ row, today, onClose }: { row: SalaryRow | null; today: s
   );
 }
 
-/** The state the live preview used, or else the one on record. */
+/** The state the live preview used, or failing that the one on record. */
 const canChangeState = (preview: StateUsed | undefined, saved: StateUsed | undefined) => preview ?? saved ?? null;
 
 // ── Adjustments and loans ──
@@ -410,6 +412,11 @@ interface Settings {
   pt: { enabled: boolean; slabs: { upTo: number | null; amount: number }[] };
   allowances: { label: string; kind: "FIXED" | "PERCENT_OF_BASIC"; value: number }[];
   ctc: { employerPf: boolean; employerEsi: boolean; gratuity: boolean };
+  tdsOld: { standardDeduction: number; rebateLimit: number; cessRate: number; slabs: { upTo: number | null; rate: number }[] };
+  defaultRegime: "NEW" | "OLD";
+  taxLimits: { c80: number; d80: number; nps: number; homeLoanInterest: number };
+  hraExemption: { metroPercent: number; otherPercent: number };
+  proofsFromMonth: number;
   tds: { enabled: boolean; standardDeduction: number; rebateLimit: number; cessRate: number; slabs: { upTo: number | null; rate: number }[] };
   lopFromAbsence: boolean;
   encashment: { basis: "BASIC" | "GROSS"; divisor: number };
@@ -432,7 +439,7 @@ function Rates() {
     <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined, { onSuccess: () => setDraft(null), onError: (err) => setProblem(Object.values(fieldsOf(err))[0] ?? errorMessage(err)) }); }}>
       <div role="note" className="rounded-xl border border-status-risk/30 bg-status-risk/8 px-4 py-3 text-sm">
         <p className="font-medium">These rates produce estimates.</p>
-        <p className="mt-0.5 text-muted-foreground">Provident fund, ESI and income tax rules change by year and have exceptions this does not model: tax is projected from the current salary without declarations or year-to-date figures, and no returns are filed. Have a payroll professional confirm the figures before paying real salaries.{canEdit ? "" : " Only an administrator can change them."}</p>
+        <p className="mt-0.5 text-muted-foreground">Provident fund, ESI and income tax rules change by year and have exceptions this does not model (surcharge on very high incomes and marginal relief, among them), and no returns are filed. Have a payroll professional confirm the figures before paying real salaries.{canEdit ? "" : " Only an administrator can change them."}</p>
       </div>
       <div className="grid grid-cols-1 gap-5 *:min-w-0 lg:grid-cols-2">
         <Panel title="Salary split" description="How monthly gross is divided. The rest is a special allowance.">
@@ -500,7 +507,7 @@ function Rates() {
           </div>
           <p className="mt-3 text-xs text-muted-foreground">Which leave types are paid out is set on each leave type. Gratuity is fifteen days of basic pay for each year of service.</p>
         </Panel>
-        <Panel title="Income tax (TDS)" description="Projected for the year from the current gross" className="lg:col-span-2" action={toggle("Applies", s.tds.enabled, (v) => set({ tds: { ...s.tds, enabled: v } }))}>
+        <Panel title="Income tax, new regime" description="Worked out each month from the whole year: paid so far, expected, and already deducted" className="lg:col-span-2" action={toggle("Applies", s.tds.enabled, (v) => set({ tds: { ...s.tds, enabled: v } }))}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {num("Standard deduction, ₹", s.tds.standardDeduction, (n) => set({ tds: { ...s.tds, standardDeduction: n } }), 1)}
             {num("No tax up to taxable income of, ₹", s.tds.rebateLimit, (n) => set({ tds: { ...s.tds, rebateLimit: n } }), 1)}
@@ -515,6 +522,46 @@ function Rates() {
               </li>
             ))}
           </ul>
+        </Panel>
+        <Panel title="Income tax, old regime" description="For people who chose it. What they declare comes off before these rates apply." className="lg:col-span-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {num("Standard deduction, ₹", s.tdsOld.standardDeduction, (n) => set({ tdsOld: { ...s.tdsOld, standardDeduction: n } }), 1)}
+            {num("No tax up to taxable income of, ₹", s.tdsOld.rebateLimit, (n) => set({ tdsOld: { ...s.tdsOld, rebateLimit: n } }), 1)}
+            {num("Cess, %", s.tdsOld.cessRate, (n) => set({ tdsOld: { ...s.tdsOld, cessRate: n } }))}
+          </div>
+          <h3 className="mt-5 mb-2 text-xs font-semibold text-muted-foreground">Slabs, by yearly taxable income</h3>
+          <ul className="grid grid-cols-1 gap-x-6 gap-y-3 md:grid-cols-2">
+            {s.tdsOld.slabs.map((slab, i) => (
+              <li key={i} className="grid grid-cols-2 gap-4">
+                {slab.upTo === null ? <Field label="Income"><Input className="h-10" disabled value="Above that" /></Field> : num("Up to, ₹", slab.upTo, (n) => set({ tdsOld: { ...s.tdsOld, slabs: s.tdsOld.slabs.map((x, j) => (j === i ? { ...x, upTo: n } : x)) } }), 1)}
+                {num("Rate, %", slab.rate, (n) => set({ tdsOld: { ...s.tdsOld, slabs: s.tdsOld.slabs.map((x, j) => (j === i ? { ...x, rate: n } : x)) } }))}
+              </li>
+            ))}
+          </ul>
+          <h3 className="mt-5 mb-2 text-xs font-semibold text-muted-foreground">The most that counts in a year</h3>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            {num("Section 80C, ₹", s.taxLimits.c80, (n) => set({ taxLimits: { ...s.taxLimits, c80: n } }), 1)}
+            {num("Section 80D, ₹", s.taxLimits.d80, (n) => set({ taxLimits: { ...s.taxLimits, d80: n } }), 1)}
+            {num("Pension scheme, ₹", s.taxLimits.nps, (n) => set({ taxLimits: { ...s.taxLimits, nps: n } }), 1)}
+            {num("Home loan interest, ₹", s.taxLimits.homeLoanInterest, (n) => set({ taxLimits: { ...s.taxLimits, homeLoanInterest: n } }), 1)}
+            {num("Rent exemption cap, metro, % of basic", s.hraExemption.metroPercent, (n) => set({ hraExemption: { ...s.hraExemption, metroPercent: n } }))}
+            {num("Rent exemption cap, elsewhere, % of basic", s.hraExemption.otherPercent, (n) => set({ hraExemption: { ...s.hraExemption, otherPercent: n } }))}
+          </div>
+        </Panel>
+        <Panel title="Declarations" description="How people's tax choices are treated" className="lg:col-span-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Regime for someone who has not chosen">
+              <NativeSelect disabled={!canEdit} value={s.defaultRegime} onChange={(e) => set({ defaultRegime: e.target.value as "NEW" | "OLD" })}>
+                <option value="NEW">New regime</option>
+                <option value="OLD">Old regime</option>
+              </NativeSelect>
+            </Field>
+            <Field label="Proofs are needed from" hint="From this month until March, only amounts payroll has verified reduce tax.">
+              <NativeSelect disabled={!canEdit} value={s.proofsFromMonth} onChange={(e) => set({ proofsFromMonth: Number(e.target.value) })}>
+                {["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+              </NativeSelect>
+            </Field>
+          </div>
         </Panel>
       </div>
       {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}

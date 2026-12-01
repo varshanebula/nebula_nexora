@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Banknote, ChevronRight, Printer, ReceiptText } from "lucide-react";
+import { ArrowLeft, Banknote, ChevronRight, Printer, ReceiptText, ReceiptIndianRupee } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { PageHeader } from "@/components/shared/page-header";
@@ -13,6 +13,7 @@ import { api, errorMessage } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { money, moneyExact, monthName, type Breakdown, type Line, type LoanView, type Payslip } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
+import { TaxWorkingView } from "./tax"; // shown on each payslip
 
 interface MyPay {
   linked: boolean;
@@ -59,7 +60,7 @@ export function MyPay() {
   const openLoans = data.loans!.filter((l) => l.status === "OPEN");
   return (
     <>
-      <PageHeader title="My pay" description="Your salary, payslips and any loans. Only you and payroll can see this." />
+      <PageHeader title="My pay" description="Your salary, payslips and any loans. Only you and payroll can see this." actions={<Button variant="outline" nativeButton={false} render={<Link href="/pay/tax" />}><ReceiptIndianRupee aria-hidden />Tax declaration</Button>} />
       {settlement.data ? (
         <Link href="/pay/settlement" className="panel mb-5 flex items-center gap-4 p-5 transition-colors duration-150 hover:border-primary/40">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary"><Banknote className="size-5" aria-hidden /></span>
@@ -174,7 +175,8 @@ export function PayslipView({ backHref = "/pay", backLabel = "My pay" }: { backH
             Paid by your employer on top of this, not part of take-home pay: {p.employer.map((l) => `${l.label.replace(" (employer)", "")} ${moneyExact(l.amount)}`).join(" · ")}.
           </p>
         ) : null}
-        <p className="mt-2 text-xs text-muted-foreground">{ESTIMATE_NOTE} This is a system-generated payslip.</p>
+        {p.tax ? <TaxWorkingView tax={p.tax} thisMonth={p.deductions.find((l) => l.code === "TDS")?.amount ?? 0} /> : null}
+        <p className="mt-4 text-xs text-muted-foreground">{ESTIMATE_NOTE} This is a system-generated payslip.</p>
       </article>
     </>
   );

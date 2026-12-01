@@ -1,7 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../shared/auth.js';
+import { config } from '../../config.js';
+import { AppError, badRequest } from '../../shared/errors.js';
 import { settingsInput } from './calc.js';
+import { attachProof, decideItem, declarationInput, getDeclaration, itemDecision, listDeclarations, myDeclaration, readProof, regimeInput, saveMine, setRegime, verifyPrevious } from './tax.js';
 import {
   addAdjustment, addLoan, adjustmentInput, cancelAdjustment, cancelLoan, createRun, decideRun, deleteRun, getPayslip, getRun, getSalary, listAdjustments, listLoans, listRuns, listSalaries,
   ctcInput, fromCtc, loadSettings, loanInput, markPaid, monthString, myPay, previewInput, previewSalary, recalculateRun, runDecision, withdrawRun, salaryInput, saveSettings, setSalary, submitRun,
@@ -23,6 +26,31 @@ export async function payrollRoutes(app: FastifyInstance) {
 
   app.get('/payroll/me', (req) => myPay(req.user));
   app.get('/payroll/payslips/:id', (req) => getPayslip(req.user, idParam.parse(req.params).id));
+
+  // Income-tax declarations. Your own needs no capability; other people's need payroll:view, and deciding needs payroll:prepare.
+  const line = z.object({ id: z.string(), itemId: z.string() });
+  app.get('/payroll/tax/me', (req) => myDeclaration(req.user));
+  app.put('/payroll/tax/me', (req) => saveMine(req.user, declarationInput.parse(req.body)));
+  app.post('/payroll/tax/me/items/:itemId/proof', async (req) => {
+    const file = await req.file();
+    if (!file) throw badRequest('Choose a file to upload.');
+    const buffer = await file.toBuffer().catch(() => {
+      throw new AppError(413, 'FILE_TOO_LARGE', `Files can be up to ${config.MAX_UPLOAD_MB} MB.`);
+    });
+    return attachProof(req.user, z.object({ itemId: z.string() }).parse(req.params).itemId, { filename: file.filename, mimetype: file.mimetype, buffer });
+  });
+  // Scoped in the service: the owner, or anyone with payroll:view.
+  app.get('/payroll/tax/employees/:id/items/:itemId/proof', async (req, reply) => {
+    const p = line.parse(req.params);
+    const { data, mime } = await readProof(req.user, p.id, p.itemId);
+    return reply.header('Content-Type', mime).header('Content-Disposition', 'inline').header('Cache-Control', 'private, no-store')
+      .header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox").send(data);
+  });
+  app.get('/payroll/tax/declarations', view, (req) => listDeclarations(req.user));
+  app.get('/payroll/tax/employees/:id', view, (req) => getDeclaration(req.user, idParam.parse(req.params).id));
+  app.post('/payroll/tax/employees/:id/items/:itemId/decide', prepare, (req) => { const p = line.parse(req.params); return decideItem(req.user, p.id, p.itemId, itemDecision.parse(req.body)); });
+  app.post('/payroll/tax/employees/:id/previous/verify', prepare, (req) => verifyPrevious(req.user, idParam.parse(req.params).id));
+  app.post('/payroll/tax/employees/:id/regime', prepare, (req) => setRegime(req.user, idParam.parse(req.params).id, regimeInput.parse(req.body)));
 
   app.get('/payroll/settings', view, (req) => loadSettings(req.user.organizationId));
   app.put('/payroll/settings', approve, (req) => saveSettings(req.user, settingsInput.parse(req.body)));

@@ -11,8 +11,9 @@ import { daysFor } from '../attendance/service.js';
 import { notify } from '../notifications/service.js';
 import { countLeaveDays, isoDate, parseDate } from '../time/calc.js';
 import { loadHolidays, loadPolicy } from '../time/policy.js';
-import { DEFAULT_SETTINGS, STATES, computePayslip, ctcParts, grossFromCtc, monthlyComponents, round2, settingsInput, structureInput, type PayPart, type PayrollSettings, type PayslipData, type StateRules, type Structure } from './calc.js';
-import { locationStates, rulesFor } from './statutory.js';
+import { DEFAULT_SETTINGS, NOTHING_DECLARED, STATES, computePayslip, ctcParts, grossFromCtc, monthlyComponents, round2, settingsInput, structureInput, type PayPart, type PayrollSettings, type PayslipData, type StateRules, type Structure } from './calc.js';
+import { financialYear, locationStates, rulesFor } from './statutory.js';
+import { taxInputs } from './tax.js';
 
 /**
  * Payroll.
@@ -284,7 +285,7 @@ export async function cancelLoan(user: AuthUser, id: string, reason: string) {
 // ── Calculating a run ──
 
 /** Flags a reviewer should look at. Codes only. */
-export type Flag = 'NO_BANK_DETAILS' | 'HIGH_LOP' | 'NET_CHANGE' | 'NEGATIVE_NET' | 'MISSING_CLOCK_OUT' | 'PART_MONTH' | 'ZERO_PAY' | 'SALARY_CHANGED' | 'NO_STATE_RULES';
+export type Flag = 'NO_BANK_DETAILS' | 'HIGH_LOP' | 'NET_CHANGE' | 'NEGATIVE_NET' | 'MISSING_CLOCK_OUT' | 'PART_MONTH' | 'ZERO_PAY' | 'SALARY_CHANGED' | 'NO_STATE_RULES' | 'PROOFS_PENDING';
 
 /**
  * Calculates pay for a month. `settlementFor` narrows it to one person's final month for their
@@ -309,11 +310,16 @@ export async function calculate(organizationId: string, month: string, settlemen
     db.employeeDetail.findMany({ where: { employeeId: { in: ids }, kind: 'BANK_ACCOUNT', status: 'VERIFIED' }, select: { employeeId: true } }),
     db.payAdjustment.findMany({ where: { organizationId, month, status: 'OPEN' } }),
     db.loan.findMany({ where: { organizationId, status: 'OPEN', startMonth: { lte: month } }, orderBy: { createdAt: 'asc' } }),
-    db.payslip.findMany({ where: { employeeId: { in: ids }, month: { lt: month }, released: true }, orderBy: { month: 'asc' }, select: { employeeId: true, dataEncrypted: true } }),
+    db.payslip.findMany({ where: { employeeId: { in: ids }, month: { lt: month }, released: true }, orderBy: { month: 'asc' }, select: { employeeId: true, month: true, dataEncrypted: true } }),
     // Anyone whose settlement already pays this month must not be paid for it again here.
     settlementFor ? [] : db.finalSettlement.findMany({ where: { organizationId, salaryMonth: month, status: { in: ['SUBMITTED', 'APPROVED', 'PAID'] } }, select: { employeeId: true } }),
   ]);
   const inSettlement = new Set(settled.map((x) => x.employeeId));
+  // The financial year this month belongs to: April to March.
+  const fy = financialYear(month);
+  const fyMonths = Array.from({ length: 12 }, (_, i) => { const d = new Date(Date.UTC(fy.start.getUTCFullYear(), 3 + i, 1)); return isoDate(d).slice(0, 7); });
+  const declarations = await taxInputs(organizationId, month, ids, settings);
+  const lineTotal = (lines: { code: string; amount: number }[], code: string) => lines.filter((l) => l.code === code).reduce((n, l) => n + l.amount, 0);
   const trackedFrom = firstAttendance._min.date;
   const hasBank = new Set(bank.map((b) => b.employeeId));
   const lastNet = new Map(previous.map((p) => [p.employeeId, decryptJson<PayslipData>(p.dataEncrypted).net]));
@@ -361,9 +367,32 @@ export async function calculate(organizationId: string, month: string, settlemen
     const rule = stateCode ? rules.get(stateCode) : undefined;
     if (rule) statesUsed.set(rule.state, rule);
 
+    // The year so far, for income tax: what earlier payslips paid and deducted, months paid before
+    // this system was in use, the months still to come, and what the person has declared.
+    const earlier = previous.filter((p) => p.employeeId === e.id && p.month >= fyMonths[0]!).map((p) => ({ month: p.month, d: decryptJson<PayslipData>(p.dataEncrypted) }));
+    const soFar = earlier.reduce((n, { d }) => ({
+      taxable: n.taxable + d.earnings.filter((l) => l.taxable !== false).reduce((x, l) => x + l.amount, 0), tds: n.tds + lineTotal(d.deductions, 'TDS'),
+      basic: n.basic + lineTotal(d.earnings, 'BASIC'), hra: n.hra + lineTotal(d.earnings, 'HRA'), pf: n.pf + lineTotal(d.deductions, 'PF'), pt: n.pt + lineTotal(d.deductions, 'PT'),
+    }), { taxable: 0, tds: 0, basic: 0, hra: 0, pf: 0, pt: 0 });
+    let assumedMonths = 0, monthsAfter = 0;
+    for (const m of fyMonths) {
+      const r = monthRange(m);
+      if (m < month && !earlier.some((x) => x.month === m)) {
+        const a = e.joiningDate > r.start ? e.joiningDate : r.start, b = e.lastWorkingDay && e.lastWorkingDay < r.end ? e.lastWorkingDay : r.end;
+        if (b >= a) assumedMonths += (Math.round((b.getTime() - a.getTime()) / DAY) + 1) / r.calendarDays;
+      }
+      if (m > month && (!e.lastWorkingDay || e.lastWorkingDay >= r.start)) monthsAfter += 1;
+    }
+    const declared = declarations.get(e.id);
+    const tax = {
+      regime: declared?.regime ?? settings.defaultRegime, monthsAfter, assumedMonths, declared: declared?.declared ?? NOTHING_DECLARED,
+      soFar: { ...soFar, taxable: soFar.taxable + (declared?.previous.income ?? 0), tds: soFar.tds + (declared?.previous.tds ?? 0) },
+    };
+
     const data = computePayslip({
       structure, settings, calendarDays, employedDays, lopDays: parts.reduce((n, p) => n + p.lopDays, 0), parts, month: monthNumber, stateRules: rule?.data ?? null,
-      adjustments: adjustments.filter((a) => a.employeeId === e.id).map((a) => ({ label: a.label, isEarning: a.isEarning, amount: decryptJson<{ amount: number }>(a.dataEncrypted).amount })),
+      adjustments: adjustments.filter((a) => a.employeeId === e.id).map((a) => { const d = decryptJson<{ amount: number; taxable?: boolean }>(a.dataEncrypted); return { label: a.label, isEarning: a.isEarning, amount: d.amount, taxable: d.taxable }; }),
+      tax,
       loans: settlementFor ? [] : loans.filter((l) => l.employeeId === e.id).map((l) => { const d = decryptJson<LoanData>(l.dataEncrypted); return { id: l.id, label: l.label, emi: d.emi, outstanding: d.outstanding }; }),
     });
     const flags: Flag[] = [];
@@ -373,6 +402,7 @@ export async function calculate(organizationId: string, month: string, settlemen
     if (data.lopDays > 5) flags.push('HIGH_LOP');
     if (employedDays < calendarDays) flags.push('PART_MONTH');
     if (parts.length > 1) flags.push('SALARY_CHANGED');
+    if (declared?.waiting && structure.tds) flags.push('PROOFS_PENDING');
     // Professional tax applies to them, but nothing says which state's.
     if (structure.pt && !rule) flags.push('NO_STATE_RULES');
     if (days.some((d) => d.status === 'MISSING_OUT')) flags.push('MISSING_CLOCK_OUT');
