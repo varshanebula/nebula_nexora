@@ -225,6 +225,7 @@ Organization ─┬─ User ── Session
 | 11 Payroll | Payroll role, salary structures, monthly run from attendance and leave, two-person approval, payslips, one-off adjustments, loans, configurable statutory rates | **Done** |
 | 11b Full-and-final settlement | Final-month salary, leave encashment, gratuity, notice recovery, loan balances and manual items; two-person approval; a task gate for offboarding | **Done** |
 | 16 Resignations, role suggestions, modules | Self-service resignation accepted by People Operations, departures approved by People Operations, login-role suggestions, module switches | **Done** |
+| 17 Payroll outputs | Bank file, provident fund and ESI returns, tax lists, salary register, payslip PDF, yearly tax statement, Form 16 upload | **Done** |
 | 15 Income tax | Two regimes, yearly declarations with proofs verified by payroll, previous-employer income, tax worked out from the year to date and explained on each payslip | **Done** |
 | 14 Salary structure and state rules | CTC, allowances, mid-month revisions, arrears, professional tax and welfare fund by state with two-person rule changes, payroll-owned salary tasks | **Done** |
 | 13 Settings and account security | Password change and reset, two-step sign-in, sessions, users and roles, organisation settings, policies and consent, data retention | **Done** |
@@ -451,6 +452,25 @@ Estimates: leave encashment and gratuity follow configurable rules, and the tax 
 - Attendance, leave, projects, timesheets, payroll, expenses, performance, helpdesk and analytics can each be switched off by an administrator. The core (people, onboarding, moves, offboarding, responsibilities, knowledge, settings) is always on.
 - Off is enforced on the server: every route of that module answers "not found" for everyone, and the menu hides it. Nothing is deleted, so switching it back on restores everything.
 - Timesheets need projects and expenses need payroll; the settings refuse an inconsistent combination.
+
+## 5i. Payroll outputs
+
+What leaves payroll once a run is approved (`modules/payroll/outputs.ts`, `pdf.ts`).
+
+**Files for a run.** Bank transfer file (CSV), provident fund return (EPFO ECR text), ESI contribution file, professional tax and welfare fund by state, income tax deducted, and the salary register.
+- They exist only for an approved or paid run, so they always match what was approved.
+- NEXORA produces the files. A person uploads them to the bank or the portal; nothing here claims that happened, and "paid" is still recorded by hand with the bank's reference.
+- Nothing is invented. Someone with no verified bank account, no UAN or no ESI number is left out of that file and named with the reason. A missing PAN is written as "PAN not verified".
+- They hold account and tax numbers, so producing them needs `payroll:prepare`. Each download is recorded with the file and the row count, never amounts.
+- Text cells are quoted, and anything a spreadsheet would run as a formula is neutralised.
+
+**Registrations.** The organisation's PAN, TAN, provident fund and ESI codes are settings an administrator changes. Each person's UAN and ESI number are recorded by payroll, stored encrypted, shown in full to payroll and masked to other payroll viewers.
+
+**Payslip PDF.** The same payslip and the same access rule as the screen. PAN and bank account are masked on it. A payslip that is not yet approved is watermarked as a draft and is not available to the employee.
+
+**The year.** A salary and tax statement per financial year is produced from approved payslips, for the employee or a payroll viewer. It states that it is not Form 16. Form 16 is issued from the tax department's portal: payroll uploads the issued PDF, the employee is told and downloads it. NEXORA does not generate Form 16.
+
+**Not modelled.** The bank file is a generic layout, not a particular bank's. The ECR does not handle people over 58 or outside the pension scheme. The higher deduction rate for a missing PAN is not applied. Quarterly return files (24Q) are not produced; the monthly tax file gives the figures for them.
 
 ## 6. Design system
 

@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 import { ESTIMATE_NOTE } from "./my-pay";
 import { RunStatusPill } from "./run";
 import { Settlements } from "./settlement";
+import { Registrations } from "./outputs";
 import { States } from "./states";
 import { TaxDeclarations } from "./tax";
 
@@ -36,14 +37,14 @@ const pill = (text: string, tone: "muted" | "ready" | "risk") => <span className
 export function Payroll() {
   const linked = useLinkedTab();
   const [picked, setTab] = useState<string | null>(null);
-  const tab = picked ?? (linked && ["runs", "salaries", "extras", "leavers", "tax", "rates", "states"].includes(linked) ? linked : "runs");
+  const tab = picked ?? (linked && ["runs", "salaries", "extras", "leavers", "tax", "rates", "states", "registrations"].includes(linked) ? linked : "runs");
   return (
     <RequirePermission permission="payroll:view">
       <PageHeader title="Payroll" description="Salaries, monthly runs and payslips. Every figure here is confidential, and each view is recorded." />
       <Tabs value={tab} onValueChange={(v) => setTab(String(v))} className="gap-5">
         <div className="overflow-x-auto">
           <TabsList variant="line" className="h-10 gap-1 border-b">
-            {[["runs", "Monthly runs"], ["salaries", "Salaries"], ["extras", "Adjustments and loans"], ["leavers", "Final settlements"], ["tax", "Tax declarations"], ["rates", "Rates"], ["states", "State rules"]].map(([value, label]) => <TabsTrigger key={value} value={value!} className={TAB_CLASS}>{label}</TabsTrigger>)}
+            {[["runs", "Monthly runs"], ["salaries", "Salaries"], ["extras", "Adjustments and loans"], ["leavers", "Final settlements"], ["tax", "Tax declarations"], ["rates", "Rates"], ["states", "State rules"], ["registrations", "Registrations"]].map(([value, label]) => <TabsTrigger key={value} value={value!} className={TAB_CLASS}>{label}</TabsTrigger>)}
           </TabsList>
         </div>
         <TabsContent value="runs"><Runs /></TabsContent>
@@ -53,6 +54,7 @@ export function Payroll() {
         <TabsContent value="tax"><TaxDeclarations /></TabsContent>
         <TabsContent value="rates"><Rates /></TabsContent>
         <TabsContent value="states"><States /></TabsContent>
+        <TabsContent value="registrations"><Registrations /></TabsContent>
       </Tabs>
     </RequirePermission>
   );

@@ -77,6 +77,12 @@ async function thisYear(organizationId: string) {
   return { month, monthNumber: Number(month.slice(5)), ...financialYear(month) };
 }
 
+/** What someone declared about an earlier employer in a financial year, for their yearly statement. */
+export async function previousEmployer(employeeId: string, fy: string) {
+  const row = await db.taxDeclaration.findUnique({ where: { employeeId_financialYear: { employeeId, financialYear: fy } } });
+  return read(row).previous;
+}
+
 /** What a payroll run needs for each person in a month. */
 export async function taxInputs(organizationId: string, month: string, employeeIds: string[], settings: PayrollSettings) {
   const fy = financialYear(month);

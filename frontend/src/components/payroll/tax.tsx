@@ -18,6 +18,7 @@ import { ApiError, api, errorMessage } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { money, usePayrollAction, type TaxWorking } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
+import { TaxDocuments } from "./outputs";
 
 /** Income-tax declarations: an employee's own, and payroll's review of everyone's. */
 
@@ -187,6 +188,7 @@ export function MyTax() {
         {firstError ? <p role="alert" className="text-sm text-destructive">{firstError}</p> : null}
         <div><Button type="submit" disabled={!draft || save.isPending}>{save.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}Save declaration</Button></div>
       </form>
+      <div className="mt-5"><TaxDocuments employeeId="me" /></div>
     </>
   );
 }
@@ -295,6 +297,7 @@ function ReviewDialog({ row, onClose }: { row: ListRow | null; onClose: () => vo
                   <p className="mt-1 text-muted-foreground">Income {money(d.previous.income)} · tax deducted {money(d.previous.tds)}. Check them against Form 12B or their last payslip before verifying.</p>
                 </div>
               ) : null}
+              {row ? <TaxDocuments employeeId={row.employee.id} bare /> : null}
               {!d.can.decide && row?.isSelf ? <p className="text-sm text-muted-foreground">This is your own declaration. Someone else in payroll must decide it.</p> : null}
             </div>
           ) : null}

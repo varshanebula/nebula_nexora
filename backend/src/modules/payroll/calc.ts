@@ -184,6 +184,8 @@ export interface PayslipData {
   loanRepayments: { loanId: string; amount: number }[];
   /** Present when tax was worked out from the year so far (monthly runs), absent on older payslips. */
   tax?: TaxWorking;
+  /** The state whose rules applied, for the state returns. Null when none did; absent on older payslips. */
+  state?: string | null;
 }
 
 export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;

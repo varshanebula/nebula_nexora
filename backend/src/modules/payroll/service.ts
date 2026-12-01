@@ -389,12 +389,13 @@ export async function calculate(organizationId: string, month: string, settlemen
       soFar: { ...soFar, taxable: soFar.taxable + (declared?.previous.income ?? 0), tds: soFar.tds + (declared?.previous.tds ?? 0) },
     };
 
-    const data = computePayslip({
+    const data: PayslipData = computePayslip({
       structure, settings, calendarDays, employedDays, lopDays: parts.reduce((n, p) => n + p.lopDays, 0), parts, month: monthNumber, stateRules: rule?.data ?? null,
       adjustments: adjustments.filter((a) => a.employeeId === e.id).map((a) => { const d = decryptJson<{ amount: number; taxable?: boolean }>(a.dataEncrypted); return { label: a.label, isEarning: a.isEarning, amount: d.amount, taxable: d.taxable }; }),
       tax,
       loans: settlementFor ? [] : loans.filter((l) => l.employeeId === e.id).map((l) => { const d = decryptJson<LoanData>(l.dataEncrypted); return { id: l.id, label: l.label, emi: d.emi, outstanding: d.outstanding }; }),
     });
+    data.state = stateCode;
     const flags: Flag[] = [];
     if (!hasBank.has(e.id)) flags.push('NO_BANK_DETAILS');
     if (data.net < 0) flags.push('NEGATIVE_NET');

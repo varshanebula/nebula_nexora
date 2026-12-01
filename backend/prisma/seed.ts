@@ -48,6 +48,8 @@ async function main() {
       db.workLocation.deleteMany({ where }),
       db.statutoryRule.deleteMany({ where }),
       db.taxDeclaration.deleteMany({ where }),
+      db.statutoryId.deleteMany({ where }),
+      db.taxCertificate.deleteMany({ where }),
       db.resignation.deleteMany({ where }),
       db.ticket.deleteMany({ where }),
       db.expenseClaim.deleteMany({ where }),
@@ -788,6 +790,25 @@ async function main() {
       dataEncrypted: encryptJson({ holderName: p.name, accountNumber: `50100${300500 + i}`, ifsc: 'HDFC0001234', bankName: 'HDFC Bank' }),
       masked: { holderName: p.name, accountNumber: `•••• ${String(300500 + i).slice(-4)}`, ifsc: 'HDFC0001234', bankName: 'HDFC Bank' },
       submittedAt: ago(200), verifiedAt: ago(198), verifiedById: user.ananya,
+    })),
+  });
+  // Verified PANs for the same people, except two whose PAN is still unverified: the tax file names them rather than guessing.
+  await db.employeeDetail.createMany({
+    data: people.filter((p) => p.status !== 'PRE_JOINING' && !['harsh', 'tenzin', 'farah', 'neel'].includes(p.key)).map((p, i) => ({
+      organizationId, isDemo: true, employeeId: emp[p.key]!, kind: 'PAN' as const, status: 'VERIFIED' as const,
+      dataEncrypted: encryptJson({ number: `ABCPH${3100 + i}K` }), masked: { number: `AB••••••${String(3100 + i).slice(-1)}K` },
+      submittedAt: ago(200), verifiedAt: ago(198), verifiedById: user.ananya,
+    })),
+  });
+  // What the monthly returns need: the organisation's registrations (made-up demo numbers), and each person's UAN.
+  // Manish has no UAN recorded yet, so the provident fund return leaves him out and says so.
+  await db.organizationSetting.create({
+    data: { organizationId, key: 'payroll.employer', value: { legalName: 'Halcyon Dynamics Private Limited', address: '4th Floor, Indiranagar 100 Feet Road, Bengaluru 560038', pan: 'AAACH1234K', tan: 'BLRH01234A', pfCode: 'KABLR0012345000', esiCode: '53000123450001001', signatoryName: 'Gaurav Sinha', signatoryTitle: 'Financial Controller', eps: { rate: 8.33, wageCeiling: 15_000 } } },
+  });
+  await db.statutoryId.createMany({
+    data: people.filter((p) => p.status !== 'PRE_JOINING' && p.location !== 'Singapore' && p.key !== 'manish').map((p, i) => ({
+      organizationId, isDemo: true, employeeId: emp[p.key]!, updatedById: user.gaurav,
+      dataEncrypted: encryptJson({ uan: `1009${String(10_000_000 + i * 7919).padStart(8, '0')}`, esiNumber: p.key === 'harsh' ? '5300123456' : '' }),
     })),
   });
   const monthOf = (d: Date) => isoDate(d).slice(0, 7);

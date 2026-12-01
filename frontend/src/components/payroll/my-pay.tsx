@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Banknote, ChevronRight, Printer, ReceiptText, ReceiptIndianRupee } from "lucide-react";
+import { ArrowLeft, Banknote, ChevronRight, Download, Loader2, Printer, ReceiptText, ReceiptIndianRupee } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { PageHeader } from "@/components/shared/page-header";
@@ -10,6 +10,7 @@ import { EmptyState, ErrorState } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, errorMessage } from "@/lib/api";
+import { useDownload } from "@/lib/download";
 import { formatDate } from "@/lib/format";
 import { money, moneyExact, monthName, type Breakdown, type Line, type LoanView, type Payslip } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
@@ -139,6 +140,7 @@ export function MyPay() {
 export function PayslipView({ backHref = "/pay", backLabel = "My pay" }: { backHref?: string; backLabel?: string }) {
   const { id } = useParams<{ id: string }>();
   const { data: p, error, isPending, refetch } = useQuery({ queryKey: ["payroll", "payslip", id], queryFn: () => api<Payslip>(`/payroll/payslips/${id}`) });
+  const pdf = useDownload();
   const back = <Link href={backHref} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground print:hidden"><ArrowLeft className="size-4" aria-hidden />{backLabel}</Link>;
   if (isPending) return <>{back}<Skeleton className="h-96 rounded-2xl" /></>;
   if (error) return <>{back}<div className="panel"><ErrorState message={errorMessage(error)} onRetry={() => refetch()} /></div></>;
@@ -147,7 +149,10 @@ export function PayslipView({ backHref = "/pay", backLabel = "My pay" }: { backH
       {back}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
         <h1 className="text-2xl font-semibold tracking-tight">Payslip for {monthName(p.month)}</h1>
-        <Button variant="outline" onClick={() => window.print()}><Printer aria-hidden />Print or save as PDF</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => window.print()}><Printer aria-hidden />Print</Button>
+          <Button disabled={!!pdf.busy} onClick={() => pdf.run(`/payroll/payslips/${p.id}/pdf`)}>{pdf.busy ? <Loader2 className="animate-spin" aria-hidden /> : <Download aria-hidden />}Download PDF</Button>
+        </div>
       </div>
       <article className={cn("panel mx-auto max-w-3xl p-6 sm:p-8", "print:max-w-none print:border-0 print:bg-white print:p-0 print:text-black print:shadow-none")}>
         <header className="flex flex-wrap items-start justify-between gap-4 border-b pb-5">

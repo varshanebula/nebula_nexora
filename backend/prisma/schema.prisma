@@ -313,6 +313,8 @@ model Organization {
   policyDocuments   PolicyDocument[]
   workLocations     WorkLocation[]
   taxDeclarations   TaxDeclaration[]
+  statutoryIds      StatutoryId[]
+  taxCertificates   TaxCertificate[]
   resignations      Resignation[]
   statutoryRules    StatutoryRule[]
 }
@@ -527,6 +529,8 @@ model Employee {
   timesheets         Timesheet[]
   salaryStructures   SalaryStructure[]
   taxDeclarations    TaxDeclaration[]
+  statutoryId        StatutoryId?
+  taxCertificates    TaxCertificate[]
   resignations       Resignation[]
   payslips           Payslip[]
   payAdjustments     PayAdjustment[]
@@ -1857,6 +1861,42 @@ model TaxDeclaration {
 
   @@unique([employeeId, financialYear])
   @@index([organizationId, financialYear])
+}
+
+/// Numbers other bodies gave a person: the provident fund UAN and the ESI insurance number.
+/// Recorded by payroll, and needed on the monthly returns.
+model StatutoryId {
+  id             String   @id @default(cuid())
+  organizationId String
+  employeeId     String   @unique
+  /// { uan, esiNumber }
+  dataEncrypted  String
+  updatedById    String?
+  isDemo         Boolean  @default(false)
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+}
+
+/// The Form 16 issued from the tax department's portal, uploaded by payroll for the employee.
+/// NEXORA does not produce Form 16; it keeps the one the employer was issued.
+model TaxCertificate {
+  id             String   @id @default(cuid())
+  organizationId String
+  employeeId     String
+  /// "2026-27"
+  financialYear  String
+  fileKey        String
+  fileName       String
+  fileSize       Int
+  uploadedById   String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, financialYear])
 }
 
 enum ResignationStatus {

@@ -84,6 +84,7 @@ cd backend  && npm run db:seed && npm run test:e2e:workplace    # expenses, help
 cd backend  && npm run db:seed && npm run test:e2e:paystructure # CTC, state rules, mid-month changes, arrears, salary tasks; needs docker
 cd backend  && npm run db:seed && npm run test:e2e:tax          # regimes, declarations, proofs, effect on a run; needs docker
 cd backend  && npm run db:seed && npm run test:e2e:policyfile   # documents attached to policies
+cd backend  && npm run db:seed && npm run test:e2e:outputs      # bank and statutory files, payslip PDF, tax statement, Form 16; needs docker
 cd backend  && npm run db:seed && npm run test:e2e:people       # resignations, role suggestions, module switches; needs docker
 cd backend  && npm run db:seed && npm run test:e2e:settings     # account security, settings, policies, retention; needs docker, takes ~2 min
 # AI pipeline, against a second API copy that uses the mock provider:

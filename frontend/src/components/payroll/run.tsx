@@ -19,6 +19,7 @@ import { ApiError, api, errorMessage } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { FLAG, RUN_STATUS, money, monthName, usePayrollAction, type Run, type RunStatus } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
+import { RunOutputs } from "./outputs";
 
 export function RunStatusPill({ status }: { status: RunStatus }) {
   const meta = RUN_STATUS[status];
@@ -55,7 +56,7 @@ function RunBody() {
   const next: Record<RunStatus, string> = {
     DRAFT: "Check the figures and the items to review, then submit for approval. Nothing is visible to employees yet.",
     SUBMITTED: run.can.preparedByYou ? "Waiting for someone else to approve. You prepared this run, so you cannot approve it." : "Review the figures. Approving releases the payslips to employees and applies loan repayments.",
-    APPROVED: "Make the bank transfer outside NEXORA, then record it here with its reference.",
+    APPROVED: "Download the bank file below and make the transfer at your bank, then record it here with its reference.",
     PAID: `Recorded as paid${run.paidAt ? ` on ${formatDate(run.paidAt)}` : ""}${run.paidBy ? ` by ${run.paidBy}` : ""}. Reference ${run.paymentReference}.`,
   };
 
@@ -126,6 +127,8 @@ function RunBody() {
           </ul>
         </Panel>
       ) : null}
+
+      {run.status === "APPROVED" || run.status === "PAID" ? <RunOutputs runId={run.id} /> : null}
 
       <Panel title="Payslips" description="Statutory amounts are estimates from the configured rates. Open one to see every line." bodyClassName="px-0 pb-0">
         {run.payslips.length ? (
