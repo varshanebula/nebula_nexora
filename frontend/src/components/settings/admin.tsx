@@ -38,8 +38,52 @@ export function Organisation() {
     <div className="grid grid-cols-1 gap-5 *:min-w-0 lg:grid-cols-2">
       <General org={data} />
       <SecurityPolicy org={data} />
+      <Modules />
       <PortalEditor portal={data.portal} />
     </div>
+  );
+}
+
+interface ModuleData { modules: Record<string, boolean>; catalogue: { key: string; label: string; requires: string | null }[] }
+
+/** Which optional modules this organisation uses. Off hides it for everyone and closes its API; nothing is deleted. */
+function Modules() {
+  const { data, error, isPending, refetch } = useQuery({ queryKey: ["settings", "modules"], queryFn: () => api<ModuleData>("/settings/modules") });
+  const [draft, setDraft] = useState<Record<string, boolean> | null>(null);
+  const [problem, setProblem] = useState<string>();
+  const form = draft ?? data?.modules;
+  const save = useWorkAction(KEYS, () => api("/settings/modules", { method: "PUT", body: form }), "Saved. The menu changes for everyone the next time they load a page.");
+  if (isPending) return <Skeleton className="h-64 rounded-2xl" />;
+  if (error || !form) return <div className="panel"><ErrorState message={errorMessage(error)} onRetry={() => refetch()} /></div>;
+  const label = (key: string) => data.catalogue.find((m) => m.key === key)?.label ?? key;
+  const toggle = (key: string, on: boolean) => {
+    const next = { ...form, [key]: on };
+    // Keep pairs consistent: switching off takes dependants with it, switching on brings what it needs.
+    for (const m of data.catalogue) {
+      if (!on && m.requires === key) next[m.key] = false;
+      if (on && m.key === key && m.requires) next[m.requires] = true;
+    }
+    setDraft(next);
+    setProblem(undefined);
+  };
+  return (
+    <Panel title="Modules" description="Switch on only what your organisation uses. People, onboarding, moves, offboarding, responsibilities and knowledge are always on.">
+      <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined, { onSuccess: () => setDraft(null), onError: (err) => setProblem(firstProblem(err)) }); }}>
+        <ul className="grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2">
+          {data.catalogue.map((m) => (
+            <li key={m.key}>
+              <label className="flex items-start gap-2.5 text-sm">
+                <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={form[m.key] !== false} onChange={(e) => toggle(m.key, e.target.checked)} />
+                <span><span className="font-medium">{m.label}</span>{m.requires ? <span className="block text-xs text-muted-foreground">Needs {label(m.requires)}</span> : null}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        <p className="text-xs text-muted-foreground">Switching a module off hides it from everyone&apos;s menu and closes it on the server. Nothing is deleted: switch it back on and everything is as it was.</p>
+        {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
+        <div><Button type="submit" disabled={!draft || save.isPending}>{save.isPending ? <Loader2 className="animate-spin" aria-hidden /> : null}Save modules</Button></div>
+      </form>
+    </Panel>
   );
 }
 
@@ -131,7 +175,7 @@ function PortalEditor({ portal }: { portal: Portal }) {
 
 // ── Users and roles ──
 
-interface UserRow { id: string; name: string; email: string; systemRole: SystemRole; isActive: boolean; lastLoginAt: string | null; twoFactor: boolean; jobTitle: string | null; hasLeft: boolean; isSelf: boolean }
+interface UserRow { id: string; name: string; email: string; systemRole: SystemRole; isActive: boolean; lastLoginAt: string | null; twoFactor: boolean; jobTitle: string | null; hasLeft: boolean; isSelf: boolean; directReports: number; suggestion: SystemRole | null }
 
 export function Users() {
   const { data, error, isPending, refetch } = useQuery({ queryKey: ["settings", "users"], queryFn: () => api<UserRow[]>("/settings/users") });
@@ -144,6 +188,7 @@ export function Users() {
   if (isPending) return <Skeleton className="h-64 rounded-2xl" />;
   if (error) return <div className="panel"><ErrorState message={errorMessage(error)} onRetry={() => refetch()} /></div>;
   const busy = change.isPending || reset2fa.isPending;
+  const toReview = data.filter((u) => u.suggestion && !u.isSelf);
   const run = () => {
     const c = confirm!;
     const done = { onSuccess: () => setConfirm(null), onError: () => setConfirm(null) };
@@ -152,6 +197,20 @@ export function Users() {
   };
   return (
     <>
+      {toReview.length ? (
+        <div role="note" className="mb-5 rounded-xl border border-status-risk/30 bg-status-risk/8 px-4 py-3 text-sm">
+          <p className="font-medium">{toReview.length === 1 ? "One login role may no longer fit" : `${toReview.length} login roles may no longer fit`}</p>
+          <p className="mt-0.5 text-muted-foreground">From who reports to whom in the records. Nothing changes unless you change it.</p>
+          <ul className="mt-2 flex flex-col gap-2">
+            {toReview.map((u) => (
+              <li key={u.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+                <span>{u.suggestion === "MANAGER" ? <><span className="font-medium">{u.name}</span> has {u.directReports} {u.directReports === 1 ? "person" : "people"} reporting to them but an employee login, so they cannot see or manage their team.</> : <><span className="font-medium">{u.name}</span> has a manager login but nobody reports to them.</>}</span>
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirm({ kind: "role", user: u, role: u.suggestion! })}>Make {ROLE_LABEL[u.suggestion!]}</Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <div className="panel relative overflow-x-auto">
         <table className="w-full min-w-[52rem] text-sm">
           <thead className="border-b text-xs text-muted-foreground">
@@ -162,7 +221,7 @@ export function Users() {
               <tr key={u.id} className={cn("border-b last:border-0", !u.isActive && "text-muted-foreground")}>
                 <th scope="row" className="py-2.5 pr-3 pl-5 text-left font-normal">
                   <span className="block font-medium">{u.name}{u.isSelf ? <span className="ml-2 text-xs font-normal text-muted-foreground">You</span> : null}</span>
-                  <span className="block text-xs text-muted-foreground">{u.email}{u.hasLeft ? " · has left" : ""}</span>
+                  <span className="block text-xs text-muted-foreground">{u.email}{u.hasLeft ? " · has left" : ""}{u.directReports ? ` · ${u.directReports} reporting` : ""}</span>
                 </th>
                 <td className="px-3 py-2">
                   <NativeSelect aria-label={`Role for ${u.name}`} className="h-9 w-44" value={u.systemRole} disabled={u.isSelf || !u.isActive || busy} onChange={(e) => setConfirm({ kind: "role", user: u, role: e.target.value as SystemRole })}>{ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</NativeSelect>

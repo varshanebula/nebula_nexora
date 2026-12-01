@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { MyResignation } from "@/components/people/resignation";
 import QRCode from "qrcode";
 import { Check, CircleAlert, Copy, FileText, Loader2, LogOut, MonitorSmartphone, Plus, ShieldCheck, ShieldOff } from "lucide-react";
 import { useState } from "react";
@@ -36,6 +37,7 @@ export function Settings() {
   const tabs = [
     { value: "security", label: "Account and security", show: true },
     { value: "policies", label: toRead ? `Policies (${toRead})` : "Policies", show: true },
+    { value: "leaving", label: "Leaving the company", show: !!me.data?.user.employeeId },
     { value: "organisation", label: "Organisation", show: admin },
     { value: "users", label: "Users and roles", show: admin },
     { value: "retention", label: "Data retention", show: admin },
@@ -54,6 +56,7 @@ export function Settings() {
         <div className="overflow-x-auto"><TabsList variant="line" className="h-10 gap-1 border-b">{tabs.map((t) => <TabsTrigger key={t.value} value={t.value} className={TAB_CLASS}>{t.label}</TabsTrigger>)}</TabsList></div>
         <TabsContent value="security"><Security /></TabsContent>
         <TabsContent value="policies"><Policies /></TabsContent>
+        <TabsContent value="leaving"><MyResignation /></TabsContent>
         {admin ? <TabsContent value="organisation"><Organisation /></TabsContent> : null}
         {admin ? <TabsContent value="users"><Users /></TabsContent> : null}
         {admin ? <TabsContent value="retention"><Retention /></TabsContent> : null}

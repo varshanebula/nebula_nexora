@@ -17,11 +17,13 @@ import { isActive, visibleFor } from "./nav";
 /** Navigation links. Shared by the desktop sidebar and the mobile drawer; both scroll when the list is long. */
 export function NavLinks({ collapsed, onNavigate, layoutId }: { collapsed?: boolean; onNavigate?: () => void; layoutId: string }) {
   const pathname = usePathname();
-  const role = useMe().data?.user.systemRole;
+  const me = useMe().data;
+  const role = me?.user.systemRole;
   const inTransition = !!useMyTransition().data?.transition;
   // Their own onboarding stays reachable after a role change. Same query as the workspace page.
   const onboarded = !!useQuery({ queryKey: ["portal"], queryFn: () => api<{ onboarding: unknown }>("/portal"), staleTime: 5 * 60_000 }).data?.onboarding;
-  const items = visibleFor(role, inTransition || onboarded);
+  // Role, what the person has of their own, and which modules the organisation uses.
+  const items = visibleFor(role, inTransition || onboarded, me?.modules);
 
   return (
     <nav aria-label="Main" className="flex flex-col gap-1">

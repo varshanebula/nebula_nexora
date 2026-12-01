@@ -313,6 +313,7 @@ model Organization {
   policyDocuments   PolicyDocument[]
   workLocations     WorkLocation[]
   taxDeclarations   TaxDeclaration[]
+  resignations      Resignation[]
   statutoryRules    StatutoryRule[]
 }
 
@@ -526,6 +527,7 @@ model Employee {
   timesheets         Timesheet[]
   salaryStructures   SalaryStructure[]
   taxDeclarations    TaxDeclaration[]
+  resignations       Resignation[]
   payslips           Payslip[]
   payAdjustments     PayAdjustment[]
   loans              Loan[]
@@ -1855,4 +1857,35 @@ model TaxDeclaration {
 
   @@unique([employeeId, financialYear])
   @@index([organizationId, financialYear])
+}
+
+enum ResignationStatus {
+  SUBMITTED
+  ACCEPTED
+  WITHDRAWN
+}
+
+/// An employee's notice that they intend to leave. It starts nothing by itself:
+/// People Operations accept it, which drafts the offboarding.
+model Resignation {
+  id               String            @id @default(cuid())
+  organizationId   String
+  employeeId       String
+  proposedLastDay  DateTime          @db.Date
+  /// { reason }. Readable by the employee, their managers and People Operations.
+  reasonEncrypted  String
+  status           ResignationStatus @default(SUBMITTED)
+  agreedLastDay    DateTime?         @db.Date
+  decidedById      String?
+  decidedAt        DateTime?
+  decisionNote     String?
+  transitionCaseId String?
+  isDemo           Boolean           @default(false)
+  createdAt        DateTime          @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+  @@index([employeeId])
 }

@@ -221,7 +221,7 @@ export async function getCaseDetail(user: AuthUser, id: string) {
       edit: manage && (c.status === 'DRAFT' || c.status === 'PENDING_APPROVAL' || c.status === 'ACTIVE'),
       submit: manage && c.status === 'DRAFT',
       // Activating is an approval, and nobody approves their own transition.
-      activate: manage && !own && can(user.systemRole, 'transitions:approve') && (c.status === 'DRAFT' || c.status === 'PENDING_APPROVAL'),
+      activate: manage && !own && can(user.systemRole, 'transitions:approve') && (c.type !== 'OFFBOARDING' || can(user.systemRole, 'transitions:view_all')) && (c.status === 'DRAFT' || c.status === 'PENDING_APPROVAL'),
       complete: manage && active,
       cancel: manage && (c.status === 'DRAFT' || c.status === 'PENDING_APPROVAL' || active),
     },
@@ -267,6 +267,8 @@ export async function activateCase(user: AuthUser, id: string, from: ('DRAFT' | 
   const c = await requireManagedCase(user, id);
   if (!can(user.systemRole, 'transitions:approve')) throw forbidden();
   if (c.employeeId === user.employeeId) throw forbidden('You cannot approve your own transition.');
+  // A departure ends someone's employment and access, so a manager proposes it and People Operations approve it.
+  if (c.type === 'OFFBOARDING' && !can(user.systemRole, 'transitions:view_all')) throw forbidden('A departure is approved by People Operations. Submit it for approval.');
   const employee = await db.employee.findUniqueOrThrow({ where: { id: c.employeeId }, select: { fullName: true } });
   const label = TYPE_LABEL[c.type];
 
@@ -355,7 +357,22 @@ export async function completeCase(user: AuthUser, id: string) {
     }
     await audit(user, { action: 'transition.completed', entityType: 'TransitionCase', entityId: id, employeeId: c.employeeId, transitionCaseId: id, summary: `${user.name} completed the ${TYPE_LABEL[c.type]} for ${full.employee.fullName}`, metadata: { optionalTasksSkipped: skipped.count } }, tx);
   });
+  if (c.type === 'INTERNAL') await suggestLoginRoles(user.organizationId, [c.employeeId, c.toManagerId]);
   return { ok: true, status: 'COMPLETED' };
+}
+
+/**
+ * After a move, someone may lead people while their login is still an employee's. NEXORA never
+ * changes a login role by itself: it tells the administrators, who decide under Settings.
+ */
+async function suggestLoginRoles(organizationId: string, employeeIds: (string | null)[]) {
+  const ids = employeeIds.filter((x): x is string => !!x);
+  const users = await db.user.findMany({ where: { organizationId, isActive: true, systemRole: 'EMPLOYEE', employeeId: { in: ids } }, select: { name: true, employeeId: true } });
+  const leading = [];
+  for (const u of users) if (await db.employee.count({ where: { managerId: u.employeeId!, status: { not: 'DEPARTED' } } })) leading.push(u);
+  if (!leading.length) return;
+  const admins = await db.user.findMany({ where: { organizationId, isActive: true, systemRole: 'ADMIN' }, select: { id: true } });
+  await notify(organizationId, leading.flatMap((u) => admins.map((a) => ({ userId: a.id, type: 'APPROVAL_REQUIRED' as const, title: `${u.name} now has people reporting to them`, body: 'Their login is still an employee login, so they cannot see or manage their team. Review their role under Settings, Users and roles.', link: '/settings?tab=users', dedupeKey: `rolesuggest:${u.employeeId}:${a.id}` }))));
 }
 
 export async function cancelCase(user: AuthUser, id: string, reason: string) {

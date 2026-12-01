@@ -7,6 +7,7 @@ import { audit } from '../../shared/audit.js';
 import { db } from '../../shared/db.js';
 import { AppError, conflict, forbidden, notFound } from '../../shared/errors.js';
 import { SECURITY_KEY, forgetSecurity, loadSecurity, newToken, securityInput, sha256 } from '../../shared/security.js';
+import { MODULES, MODULES_KEY, REQUIRES, forgetModules, loadModules, modulesInput, type ModuleKey } from '../../shared/modules.js';
 import { storage } from '../../shared/storage.js';
 import { purgeDetails } from '../details/service.js';
 import { notify } from '../notifications/service.js';
@@ -144,6 +145,21 @@ export async function settingsRoutes(app: FastifyInstance) {
     return { name };
   });
 
+  // ── Modules ──
+  app.get('/settings/modules', manage, async (req) => ({
+    modules: await loadModules(req.user.organizationId),
+    catalogue: (Object.keys(MODULES) as ModuleKey[]).map((key) => ({ key, label: MODULES[key].label, requires: REQUIRES[key] ?? null })),
+  }));
+  app.put('/settings/modules', manage, async (req) => {
+    const value = modulesInput.parse(req.body);
+    const before = await loadModules(req.user.organizationId);
+    await setting(req.user.organizationId, MODULES_KEY, value);
+    forgetModules(req.user.organizationId);
+    const changed = (Object.keys(MODULES) as ModuleKey[]).filter((k) => before[k] !== value[k]);
+    if (changed.length) await audit(req.user, { action: 'settings.modules_updated', entityType: 'OrganizationSetting', entityId: MODULES_KEY, summary: `Switched ${changed.map((k) => `${MODULES[k].label} ${value[k] ? 'on' : 'off'}`).join(', ')}` });
+    return { modules: await loadModules(req.user.organizationId) };
+  });
+
   app.put('/settings/notifications', manage, async (req) => {
     const { enabled } = z.object({ enabled: z.boolean() }).parse(req.body);
     await setting(req.user.organizationId, 'notifications.email', { enabled });
@@ -174,8 +190,13 @@ export async function settingsRoutes(app: FastifyInstance) {
   // ── Users and roles ──
 
   app.get('/settings/users', manage, async (req) => {
-    const rows = await db.user.findMany({ where: { organizationId: req.user.organizationId }, orderBy: { name: 'asc' }, select: { id: true, name: true, email: true, systemRole: true, isActive: true, lastLoginAt: true, twoFactorEnabledAt: true, employee: { select: { jobTitle: true, status: true } } } });
-    return rows.map((u) => ({ id: u.id, name: u.name, email: u.email, systemRole: u.systemRole, isActive: u.isActive, lastLoginAt: u.lastLoginAt, twoFactor: !!u.twoFactorEnabledAt, jobTitle: u.employee?.jobTitle ?? null, hasLeft: u.employee?.status === 'DEPARTED', isSelf: u.id === req.user.id }));
+    const rows = await db.user.findMany({ where: { organizationId: req.user.organizationId }, orderBy: { name: 'asc' }, select: { id: true, name: true, email: true, systemRole: true, isActive: true, lastLoginAt: true, twoFactorEnabledAt: true, employeeId: true, employee: { select: { jobTitle: true, status: true } } } });
+    // People who lead others, from the records: used to point out a login role that no longer fits. Nothing changes by itself.
+    const leads = await db.employee.groupBy({ by: ['managerId'], where: { organizationId: req.user.organizationId, status: { not: 'DEPARTED' }, managerId: { not: null } }, _count: true });
+    const reports = (employeeId: string | null) => leads.find((l) => l.managerId === employeeId)?._count ?? 0;
+    return rows.map((u) => ({
+      directReports: reports(u.employeeId),
+      suggestion: !u.isActive || u.employee?.status === 'DEPARTED' ? null : u.systemRole === 'EMPLOYEE' && reports(u.employeeId) > 0 ? ('MANAGER' as const) : u.systemRole === 'MANAGER' && reports(u.employeeId) === 0 ? ('EMPLOYEE' as const) : null, id: u.id, name: u.name, email: u.email, systemRole: u.systemRole, isActive: u.isActive, lastLoginAt: u.lastLoginAt, twoFactor: !!u.twoFactorEnabledAt, jobTitle: u.employee?.jobTitle ?? null, hasLeft: u.employee?.status === 'DEPARTED', isSelf: u.id === req.user.id }));
   });
 
   app.patch('/settings/users/:id', manage, async (req) => {

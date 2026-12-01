@@ -22,6 +22,8 @@ export interface Me {
     mustSetUpTwoFactor: boolean;
   };
   organization: { name: string; isDemo: boolean };
+  /** Optional modules the organisation has switched on. A missing entry means on. */
+  modules?: Record<string, boolean>;
   /** Documents whose current version this person has not accepted. */
   policiesToRead: number;
 }

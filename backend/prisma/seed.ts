@@ -48,6 +48,7 @@ async function main() {
       db.workLocation.deleteMany({ where }),
       db.statutoryRule.deleteMany({ where }),
       db.taxDeclaration.deleteMany({ where }),
+      db.resignation.deleteMany({ where }),
       db.ticket.deleteMany({ where }),
       db.expenseClaim.deleteMany({ where }),
       db.goal.deleteMany({ where }),

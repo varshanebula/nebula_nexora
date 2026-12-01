@@ -25,6 +25,8 @@ import { leaveRoutes } from './modules/leave/routes.js';
 import { notificationRoutes } from './modules/notifications/routes.js';
 import { onboardingRoutes } from './modules/onboarding/routes.js';
 import { payrollRoutes } from './modules/payroll/routes.js';
+import { resignationRoutes } from './modules/resignations/routes.js';
+import { moduleGate } from './shared/modules.js';
 import { settlementRoutes } from './modules/payroll/settlement.js';
 import { portalRoutes } from './modules/portal/routes.js';
 import { projectRoutes } from './modules/projects/routes.js';
@@ -73,6 +75,8 @@ export async function buildApp() {
       // Everything else requires a session. Authorisation is per route.
       await api.register(async (secured) => {
         secured.addHook('preHandler', authenticate);
+        // After sign-in is known: a module the organisation has switched off answers "not found".
+        secured.addHook('preHandler', moduleGate);
         await secured.register(dashboardRoutes);
         await secured.register(employeeRoutes);
         await secured.register(notificationRoutes);
@@ -96,6 +100,7 @@ export async function buildApp() {
         await secured.register(expenseRoutes);
         await secured.register(helpdeskRoutes);
         await secured.register(performanceRoutes);
+        await secured.register(resignationRoutes);
         await secured.register(accountRoutes);
         await secured.register(settingsRoutes);
         await secured.register(policyRoutes);

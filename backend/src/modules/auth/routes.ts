@@ -10,6 +10,7 @@ import { sendEmail } from '../../shared/email.js';
 import { notFound, unauthorized } from '../../shared/errors.js';
 import { permissionsFor } from '../../shared/permissions.js';
 import { loadSecurity, newToken, normaliseRecoveryCode, passwordRule, sha256 } from '../../shared/security.js';
+import { loadModules } from '../../shared/modules.js';
 import { verifyCode } from '../../shared/totp.js';
 
 const loginSchema = z.object({
@@ -160,6 +161,8 @@ export async function authRoutes(app: FastifyInstance) {
         mustSetUpTwoFactor: policy.requireTwoFactorFor.includes(req.user.systemRole) && !account.twoFactorEnabledAt,
       },
       organization: org,
+      /** Optional modules the organisation has switched on. The menu follows this; the server enforces it. */
+      modules: await loadModules(req.user.organizationId),
       policiesToRead: pending,
     };
   });

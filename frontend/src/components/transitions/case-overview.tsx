@@ -33,12 +33,15 @@ export function CaseOverview({
   title,
   description,
   actions,
+  banner,
   empty,
 }: {
   type: TransitionType;
   title: string;
   description: string;
   actions?: React.ReactNode;
+  /** Shown between the page heading and the list. */
+  banner?: React.ReactNode;
   empty: { icon: LucideIcon; title: string; description: string; action?: React.ReactNode };
 }) {
   const [tab, setTab] = useState<Tab>("open");
@@ -66,6 +69,7 @@ export function CaseOverview({
   return (
     <>
       <PageHeader title={title} description={description} actions={actions} />
+      {banner}
 
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">

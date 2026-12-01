@@ -224,6 +224,7 @@ Organization ─┬─ User ── Session
 | 10 Timesheets and utilisation | Projects, allocations, weekly timesheets with approval, utilisation by person and project, planned workload in successor suggestions | **Done** |
 | 11 Payroll | Payroll role, salary structures, monthly run from attendance and leave, two-person approval, payslips, one-off adjustments, loans, configurable statutory rates | **Done** |
 | 11b Full-and-final settlement | Final-month salary, leave encashment, gratuity, notice recovery, loan balances and manual items; two-person approval; a task gate for offboarding | **Done** |
+| 16 Resignations, role suggestions, modules | Self-service resignation accepted by People Operations, departures approved by People Operations, login-role suggestions, module switches | **Done** |
 | 15 Income tax | Two regimes, yearly declarations with proofs verified by payroll, previous-employer income, tax worked out from the year to date and explained on each payslip | **Done** |
 | 14 Salary structure and state rules | CTC, allowances, mid-month revisions, arrears, professional tax and welfare fund by state with two-person rule changes, payroll-owned salary tasks | **Done** |
 | 13 Settings and account security | Password change and reset, two-step sign-in, sessions, users and roles, organisation settings, policies and consent, data retention | **Done** |
@@ -433,6 +434,23 @@ Estimates: leave encashment and gratuity follow configurable rules, and the tax 
 - Periods are set per kind of data: read notifications, assistant conversations, resolved tickets, the personal details of former employees (with their proof documents), and the audit trail (never less than a year).
 - Nothing is deleted automatically. The page previews exactly what a run would remove, naming the former employees affected; the administrator types DELETE to run it. The run is itself recorded.
 - Pay, leave, attendance, timesheets and employment records are never removed by retention.
+
+## 5h. Resignations, login roles and modules
+
+**Resignations** (`modules/resignations`)
+- An employee submits a resignation with the last day they would like and a reason. It starts nothing by itself, and they can withdraw it until it is accepted.
+- People Operations accept it with the agreed last day, which drafts the offboarding. That offboarding is then approved and run like any other. Nobody accepts their own.
+- The reason is stored encrypted and is readable by the employee, their managers and People Operations. It is not copied into the offboarding case or the audit trail.
+- A manager sees resignations in their reporting line but does not decide them.
+
+**Departures need People Operations.** A manager can start an offboarding for their team but cannot approve it: they submit it, and People Operations or an administrator approve. Internal moves are unchanged.
+
+**Login roles.** NEXORA never changes a login role by itself. Settings shows, from who reports to whom, logins that may no longer fit: an employee login for someone who now leads people, or a manager login with nobody reporting to it. When an internal move completes and leaves someone leading people on an employee login, the administrators are notified. An administrator makes the change.
+
+**Modules** (`shared/modules.ts`)
+- Attendance, leave, projects, timesheets, payroll, expenses, performance, helpdesk and analytics can each be switched off by an administrator. The core (people, onboarding, moves, offboarding, responsibilities, knowledge, settings) is always on.
+- Off is enforced on the server: every route of that module answers "not found" for everyone, and the menu hides it. Nothing is deleted, so switching it back on restores everything.
+- Timesheets need projects and expenses need payroll; the settings refuse an inconsistent combination.
 
 ## 6. Design system
 
