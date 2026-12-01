@@ -83,6 +83,7 @@ cd backend  && npm run db:seed && npm run test:e2e:settlement   # needs docker
 cd backend  && npm run db:seed && npm run test:e2e:workplace    # expenses, helpdesk, performance; needs docker
 cd backend  && npm run db:seed && npm run test:e2e:paystructure # CTC, state rules, mid-month changes, arrears, salary tasks; needs docker
 cd backend  && npm run db:seed && npm run test:e2e:tax          # regimes, declarations, proofs, effect on a run; needs docker
+cd backend  && npm run db:seed && npm run test:e2e:policyfile   # documents attached to policies
 cd backend  && npm run db:seed && npm run test:e2e:settings     # account security, settings, policies, retention; needs docker, takes ~2 min
 # AI pipeline, against a second API copy that uses the mock provider:
 #   PORT=4100 AI_PROVIDER=mock npx tsx --env-file=.env src/server.ts

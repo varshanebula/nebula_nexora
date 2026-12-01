@@ -1742,6 +1742,10 @@ model PolicyDocument {
   body                    String
   /// POLICY, or PRIVACY for the notice about how personal data is used.
   kind                    String   @default("POLICY")
+  /// The full document as a PDF, when one is attached. Stored encrypted; part of what a version means.
+  fileKey                 String?
+  fileName                String?
+  fileSize                Int?
   version                 Int      @default(1)
   requiresAcknowledgement Boolean  @default(true)
   isActive                Boolean  @default(true)

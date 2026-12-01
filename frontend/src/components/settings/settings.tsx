@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import QRCode from "qrcode";
 import { Check, CircleAlert, Copy, FileText, Loader2, LogOut, MonitorSmartphone, Plus, ShieldCheck, ShieldOff } from "lucide-react";
 import { useState } from "react";
@@ -249,8 +249,9 @@ function Reauthenticate({ kind, onClose }: { kind: "disable" | "codes" | null; o
 
 // ── Policies ──
 
-interface Policy { id: string; title: string; body: string; kind: "POLICY" | "PRIVACY"; version: number; publishedAt: string; requiresAcknowledgement: boolean; acknowledgedAt: string | null; acceptedOlderVersion: boolean }
-interface AdminPolicy { id: string; title: string; body: string; kind: "POLICY" | "PRIVACY"; version: number; requiresAcknowledgement: boolean; isActive: boolean; accepted: number }
+interface PolicyFile { name: string; size: number }
+interface Policy { id: string; file: PolicyFile | null; title: string; body: string; kind: "POLICY" | "PRIVACY"; version: number; publishedAt: string; requiresAcknowledgement: boolean; acknowledgedAt: string | null; acceptedOlderVersion: boolean }
+interface AdminPolicy { id: string; file: PolicyFile | null; title: string; body: string; kind: "POLICY" | "PRIVACY"; version: number; requiresAcknowledgement: boolean; isActive: boolean; accepted: number }
 
 function Policies() {
   const { data, error, isPending, refetch } = useQuery({ queryKey: ["policies", "mine"], queryFn: () => api<{ canManage: boolean; items: Policy[] }>("/policies") });
@@ -277,6 +278,7 @@ function Policies() {
                 {expanded ? (
                   <div className="border-t px-5 py-4">
                     <p className="max-w-3xl text-sm leading-relaxed whitespace-pre-wrap">{p.body}</p>
+                    {p.file ? <a href={`/api/policies/${p.id}/file`} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"><FileText className="size-4" aria-hidden />Open the full document: {p.file.name} <span className="font-normal text-muted-foreground">(PDF, {Math.max(1, Math.round(p.file.size / 1024))} KB)</span></a> : null}
                     {due ? (
                       <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
                         <Button disabled={accept.isPending} onClick={() => accept.mutate(p)}>{accept.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Check aria-hidden />}I have read and accept this</Button>
@@ -307,7 +309,7 @@ function PolicyAdmin() {
             <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium">{p.title}{p.isActive ? null : <span className="ml-2 text-xs font-normal text-muted-foreground">Withdrawn</span>}</p>
-                <p className="text-xs text-muted-foreground">Version {p.version}{p.kind === "PRIVACY" ? " · privacy notice" : ""}</p>
+                <p className="text-xs text-muted-foreground">Version {p.version}{p.kind === "PRIVACY" ? " · privacy notice" : ""}{p.file ? ` · ${p.file.name}` : ""}</p>
               </div>
               {p.requiresAcknowledgement && p.isActive ? <button type="button" className="text-sm underline-offset-4 hover:underline" onClick={() => setReport(p)}><span className={cn("font-semibold tabular-nums", p.accepted < data.people && "text-status-risk")}>{p.accepted} of {data.people}</span> accepted</button> : <span className="text-sm text-muted-foreground">No acceptance needed</span>}
               <Button size="sm" variant="ghost" onClick={() => setEditing(p)}>Edit</Button>
@@ -328,17 +330,42 @@ function PolicyDialog({ value, onClose }: { value: AdminPolicy | "new" | null; o
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState<string>();
   const [shown, setShown] = useState<typeof value>(null);
-  if (value !== shown) { setShown(value); if (value) { setForm(existing ? { title: existing.title, body: existing.body, kind: existing.kind, requiresAcknowledgement: existing.requiresAcknowledgement, isActive: existing.isActive, newVersion: false } : blank); setErrors({}); setProblem(undefined); } }
-  const save = useWorkAction(KEYS, () => api(existing ? `/policies/${existing.id}` : "/policies", { method: existing ? "PUT" : "POST", body: form }), existing ? (form.newVersion ? "New version published. Everyone has been asked to accept it." : "Saved.") : "Published. Everyone has been asked to read it.");
+  const [file, setFile] = useState<File | null>(null);
+  const [removeFile, setRemoveFile] = useState(false);
+  if (value !== shown) { setShown(value); if (value) { setFile(null); setRemoveFile(false); setForm(existing ? { title: existing.title, body: existing.body, kind: existing.kind, requiresAcknowledgement: existing.requiresAcknowledgement, isActive: existing.isActive, newVersion: false } : blank); setErrors({}); setProblem(undefined); } }
+  const qc = useQueryClient();
+  // Checked before anything is sent, so a bad file does not leave a policy published without its document.
+  const pickFile = async (input: HTMLInputElement) => {
+    const chosen = input.files?.[0] ?? null;
+    setProblem(undefined);
+    setRemoveFile(false);
+    if (chosen && (await chosen.slice(0, 5).text()) !== "%PDF-") {
+      input.value = "";
+      setFile(null);
+      return setProblem("This file is not a PDF. Export the document as a PDF and choose it again.");
+    }
+    setFile(chosen);
+  };
+  // One action: the text first, then the document. Each step must succeed before the next one runs.
+  const save = useWorkAction(KEYS, async () => {
+    const saved = await api<{ id: string }>(existing ? `/policies/${existing.id}` : "/policies", { method: existing ? "PUT" : "POST", body: form });
+    if (removeFile && existing?.file && !file) await api(`/policies/${saved.id}/file`, { method: "DELETE" });
+    if (file) { const body = new FormData(); body.append("file", file); await api(`/policies/${saved.id}/file`, { method: "POST", body }); }
+  }, existing ? (form.newVersion ? "New version published. Everyone has been asked to accept it." : "Saved.") : "Published. Everyone has been asked to read it.");
   const set = (patch: Partial<typeof form>) => { setForm((f) => ({ ...f, ...patch })); setErrors({}); setProblem(undefined); };
-  const textChanged = !!existing && form.body !== existing.body;
+  // The document is part of what people accept, so changing it counts like changing the text.
+  const textChanged = !!existing && (form.body !== existing.body || !!file || (removeFile && !!existing.file));
   return (
     <Dialog open={!!value} onOpenChange={(o) => !o && !save.isPending && onClose()}>
       <DialogContent className="glass max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
-        <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined, { onSuccess: onClose, onError: (err) => { setErrors(fieldsOf(err)); if (!Object.keys(fieldsOf(err)).length) setProblem(errorMessage(err)); } }); }}>
-          <DialogHeader><DialogTitle>{existing ? `Edit “${existing.title}”` : "New policy"}</DialogTitle><DialogDescription>{existing ? "Fixing a typo does not need a new version. Changing what people agree to does." : "Everyone with a login is asked to read and accept it."}</DialogDescription></DialogHeader>
+        <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined, { onSuccess: onClose, onError: (err) => { void qc.invalidateQueries({ queryKey: ["policies"] }); setErrors(fieldsOf(err)); if (!Object.keys(fieldsOf(err)).length) setProblem(errorMessage(err)); } }); }}>
+          <DialogHeader><DialogTitle>{existing ? `Edit “${existing.title}”` : "New policy"}</DialogTitle><DialogDescription>{existing ? "Fixing a typo does not need a new version. Changing what people agree to, including the attached document, does." : "Everyone with a login is asked to read and accept it."}</DialogDescription></DialogHeader>
           <Field label="Title" required error={errors.title}><Input className="h-10" maxLength={120} value={form.title} onChange={(e) => set({ title: e.target.value })} /></Field>
-          <Field label="Text" required error={errors.body}><Textarea rows={10} maxLength={20000} value={form.body} onChange={(e) => set({ body: e.target.value })} /></Field>
+          <Field label="Text" required error={errors.body} hint="Shown on the page. For a long policy, write a summary here and attach the full document."><Textarea rows={10} maxLength={20000} value={form.body} onChange={(e) => set({ body: e.target.value })} /></Field>
+          <Field label="Full document (PDF)" hint={existing?.file && !file ? (removeFile ? "The attached document will be removed." : `Attached: ${existing.file.name}. Choose a file to replace it.`) : "Optional. People can open it from the policy."}>
+            <Input type="file" accept="application/pdf" className="h-10" onChange={(e) => { void pickFile(e.target); }} />
+          </Field>
+          {existing?.file && !file ? <label className="flex items-center gap-2.5 text-sm"><input type="checkbox" className="size-4 accent-primary" checked={removeFile} onChange={(e) => { setRemoveFile(e.target.checked); setProblem(undefined); }} />Remove the attached document</label> : null}
           <div className="flex flex-col gap-2">
             <label className="flex items-center gap-2.5 text-sm"><input type="checkbox" className="size-4 accent-primary" checked={form.kind === "PRIVACY"} onChange={(e) => set({ kind: e.target.checked ? "PRIVACY" : "POLICY" })} />This is the privacy notice (how personal data is used)</label>
             <label className="flex items-center gap-2.5 text-sm"><input type="checkbox" className="size-4 accent-primary" checked={form.requiresAcknowledgement} onChange={(e) => set({ requiresAcknowledgement: e.target.checked })} />People must accept it</label>

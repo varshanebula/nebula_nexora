@@ -4,7 +4,9 @@ import type { AuthUser } from '../../shared/auth.js';
 import { requirePermission } from '../../shared/auth.js';
 import { audit } from '../../shared/audit.js';
 import { db } from '../../shared/db.js';
-import { conflict, notFound } from '../../shared/errors.js';
+import { config } from '../../config.js';
+import { AppError, badRequest, conflict, notFound } from '../../shared/errors.js';
+import { newStorageKey, storage } from '../../shared/storage.js';
 import { can } from '../../shared/permissions.js';
 import { loadSecurity } from '../../shared/security.js';
 import { notify } from '../notifications/service.js';
@@ -16,6 +18,10 @@ import { notify } from '../notifications/service.js';
  * Each person acknowledges the current version; that record is dated, tied to
  * the version they saw, and never edited. Changing a document's text in a way
  * that matters starts a new version, which everyone is asked to accept again.
+ *
+ * A document can carry the full text as an attached PDF. The file is part of the version:
+ * once people have accepted a version, its file cannot be swapped or removed without
+ * publishing a new one.
  *
  * The privacy notice doubles as consent: an organisation can require it to be
  * accepted before someone submits their own identity and bank details.
@@ -52,7 +58,7 @@ export async function policyRoutes(app: FastifyInstance) {
       canManage: can(req.user.systemRole, 'policies:manage'),
       items: rows.map((p) => {
         const mine = p.acknowledgements[0];
-        return { id: p.id, title: p.title, body: p.body, kind: p.kind, version: p.version, publishedAt: p.publishedAt, requiresAcknowledgement: p.requiresAcknowledgement, acknowledgedAt: mine?.version === p.version ? mine.acknowledgedAt : null, acceptedOlderVersion: !!mine && mine.version < p.version };
+        return { id: p.id, file: p.fileKey ? { name: p.fileName ?? 'document.pdf', size: p.fileSize ?? 0 } : null, title: p.title, body: p.body, kind: p.kind, version: p.version, publishedAt: p.publishedAt, requiresAcknowledgement: p.requiresAcknowledgement, acknowledgedAt: mine?.version === p.version ? mine.acknowledgedAt : null, acceptedOlderVersion: !!mine && mine.version < p.version };
       }),
     };
   });
@@ -78,7 +84,7 @@ export async function policyRoutes(app: FastifyInstance) {
     ]);
     return {
       people: people.length,
-      items: rows.map((p) => ({ id: p.id, title: p.title, body: p.body, kind: p.kind, version: p.version, requiresAcknowledgement: p.requiresAcknowledgement, isActive: p.isActive, publishedAt: p.publishedAt, isDemo: p.isDemo, accepted: people.filter((u) => p.acknowledgements.some((a) => a.userId === u.id && a.version === p.version)).length })),
+      items: rows.map((p) => ({ id: p.id, file: p.fileKey ? { name: p.fileName ?? 'document.pdf', size: p.fileSize ?? 0 } : null, title: p.title, body: p.body, kind: p.kind, version: p.version, requiresAcknowledgement: p.requiresAcknowledgement, isActive: p.isActive, publishedAt: p.publishedAt, isDemo: p.isDemo, accepted: people.filter((u) => p.acknowledgements.some((a) => a.userId === u.id && a.version === p.version)).length })),
     };
   });
 
@@ -105,6 +111,54 @@ export async function policyRoutes(app: FastifyInstance) {
     await audit(req.user, { action: 'policy.published', entityType: 'PolicyDocument', entityId: policy.id, summary: `Published “${policy.title}”` });
     await announce(req.user, policy, false);
     return reply.status(201).send({ id: policy.id });
+  });
+
+  /** The attached document. Anyone in the organisation may read a policy in force; a withdrawn one only its publishers. */
+  app.get('/policies/:id/file', async (req, reply) => {
+    const policy = await db.policyDocument.findFirst({ where: { id: idParam.parse(req.params).id, organizationId: req.user.organizationId } });
+    if (!policy?.fileKey || (!policy.isActive && !can(req.user.systemRole, 'policies:manage'))) throw notFound('Document');
+    return reply.header('Content-Type', 'application/pdf').header('Content-Disposition', `inline; filename="${(policy.fileName ?? 'policy.pdf').replace(/[^\w.\- ]+/g, '_')}"`).header('Cache-Control', 'private, no-store')
+      // If someone opened this URL directly, nothing in it may run or load anything.
+      .header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox").send(await storage.read(policy.fileKey));
+  });
+
+  /** People accepted this version with the file it had (or without one). Changing that needs a new version. */
+  const fileCanChange = async (policy: { id: string; version: number }) => {
+    if (await db.policyAcknowledgement.count({ where: { policyId: policy.id, version: policy.version } })) throw conflict('People have already accepted this version. Publish a new version first, then change its document.');
+  };
+
+  app.post('/policies/:id/file', manage, async (req) => {
+    const { id } = idParam.parse(req.params);
+    const policy = await db.policyDocument.findFirst({ where: { id, organizationId: req.user.organizationId } });
+    if (!policy) throw notFound('Policy');
+    const file = await req.file();
+    if (!file) throw badRequest('Choose a file to upload.');
+    const buffer = await file.toBuffer().catch(() => {
+      throw new AppError(413, 'FILE_TOO_LARGE', `Files can be up to ${config.MAX_UPLOAD_MB} MB.`);
+    });
+    const name = file.filename.replace(/[^\w.\- ]+/g, '_').slice(-100) || 'policy.pdf';
+    // Only PDF: a format that reads the same for everyone and cannot be quietly edited in place.
+    if (file.mimetype !== 'application/pdf' || !name.toLowerCase().endsWith('.pdf')) throw badRequest('Upload the document as a PDF.');
+    if (buffer.length === 0) throw badRequest('This file is empty.');
+    if (buffer.subarray(0, 5).toString('latin1') !== '%PDF-') throw badRequest('This file is not a PDF. Export it again and retry.');
+    await fileCanChange(policy);
+    const key = newStorageKey(req.user.organizationId);
+    await storage.put(key, buffer);
+    await db.policyDocument.update({ where: { id }, data: { fileKey: key, fileName: name, fileSize: buffer.length } });
+    if (policy.fileKey) await storage.remove(policy.fileKey).catch(() => {});
+    await audit(req.user, { action: 'policy.file_attached', entityType: 'PolicyDocument', entityId: id, summary: `Attached a document to “${policy.title}” (version ${policy.version})` });
+    return { id, file: { name, size: buffer.length } };
+  });
+
+  app.delete('/policies/:id/file', manage, async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const policy = await db.policyDocument.findFirst({ where: { id, organizationId: req.user.organizationId } });
+    if (!policy?.fileKey) throw notFound('Document');
+    await fileCanChange(policy);
+    await db.policyDocument.update({ where: { id }, data: { fileKey: null, fileName: null, fileSize: null } });
+    await storage.remove(policy.fileKey).catch(() => {});
+    await audit(req.user, { action: 'policy.file_removed', entityType: 'PolicyDocument', entityId: id, summary: `Removed the document from “${policy.title}”` });
+    return reply.status(204).send();
   });
 
   app.put('/policies/:id', manage, async (req) => {

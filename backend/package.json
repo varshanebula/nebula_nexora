@@ -25,7 +25,8 @@
     "test:e2e:workplace": "node test/workplace.e2e.mjs",
     "test:e2e:settings": "node test/settings.e2e.mjs",
     "test:e2e:paystructure": "node test/paystructure.e2e.mjs",
-    "test:e2e:tax": "node test/tax.e2e.mjs"
+    "test:e2e:tax": "node test/tax.e2e.mjs",
+    "test:e2e:policyfile": "node test/policyfile.e2e.mjs"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

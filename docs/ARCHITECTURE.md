@@ -426,6 +426,7 @@ Estimates: leave encashment and gratuity follow configurable rules, and the tax 
 
 **Policies and consent** (`modules/policies`; published by People Operations)
 - A document has versions. Accepting records who, which version and when, and is never edited. Text that people have accepted cannot be changed without publishing a new version, which asks everyone again.
+- A policy can carry the full document as an attached PDF, stored encrypted and opened through a permission check. The file is part of the version: once anyone has accepted a version, its document cannot be replaced or removed without publishing a new one. Only real PDFs are accepted.
 - A document marked as the privacy notice doubles as consent: the organisation can require it to be accepted before someone submits their own identity and bank details.
 
 **Retention** (administrators)
